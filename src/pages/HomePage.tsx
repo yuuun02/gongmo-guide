@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import Header from '../components/Header'
 import ContestCard from '../components/ContestCard'
 import { supabase } from '../lib/supabase'
+import { useNavigate } from 'react-router'
 import {
   getContests,
   type ContestRecord,
@@ -16,9 +17,9 @@ function HomePage() {
 
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('전체')
-  const [showAll, setShowAll] = useState(false)
 
   const [realtimeStatus, setRealtimeStatus] = useState('연결 중')
+  const navigate = useNavigate()
 
   // Supabase 데이터 조회 및 실시간 구독
   useEffect(() => {
@@ -126,7 +127,7 @@ function HomePage() {
 
   // 기본적으로 공모전 3개 표시
   const visibleContests =
-    showAll || search || category !== '전체'
+    search || category !== '전체'
       ? filteredContests
       : filteredContests.slice(0, 3)
 
@@ -154,12 +155,18 @@ function HomePage() {
   ).length
 
   const moveToContests = () => {
-    setShowAll(true)
-
-    document.getElementById('contest-list')?.scrollIntoView({
-      behavior: 'smooth',
-    })
+    navigate('/contests')
   }
+
+  const handleSearch = () => {
+  const keyword = search.trim()
+
+  if (keyword) {
+    navigate(`/contests?search=${encodeURIComponent(keyword)}`)
+  } else {
+    navigate('/contests')
+  }
+}
 
   return (
     <div className="min-h-screen bg-[#f5f8ff]">
@@ -186,8 +193,8 @@ function HomePage() {
           <form
             onSubmit={(event) => {
               event.preventDefault()
-              moveToContests()
-            }}
+              handleSearch()
+            }}    
             className="mt-8 flex max-w-2xl gap-2"
           >
             <input
@@ -276,10 +283,10 @@ function HomePage() {
             </div>
 
             <button
-              onClick={() => setShowAll(!showAll)}
+              onClick={() => navigate('/contests')}
               className="font-semibold text-blue-600"
             >
-              {showAll ? '접기' : '전체보기 →'}
+              전체보기 →
             </button>
           </div>
 
