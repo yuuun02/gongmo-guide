@@ -4,6 +4,9 @@ import type { ContestRecord } from '../lib/contests'
 
 type ContestCardProps = {
   contest: ContestRecord
+  selected?: boolean
+  onToggleCompare?: (id: number) => void
+  compareDisabled?: boolean
 }
 
 function getRemainingDays(deadline: string | null) {
@@ -19,7 +22,12 @@ function getRemainingDays(deadline: string | null) {
   )
 }
 
-function ContestCard({ contest }: ContestCardProps) {
+function ContestCard({
+  contest,
+  selected = false,
+  onToggleCompare,
+  compareDisabled = false,
+}: ContestCardProps) {
   const remaining = getRemainingDays(contest.deadline)
 
   const deadlineText =
@@ -38,19 +46,24 @@ function ContestCard({ contest }: ContestCardProps) {
       : null
 
   return (
-    <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:shadow-lg">
-
-      {/* 카드 클릭 시 상세 페이지 이동 */}
+    <article
+      className={`flex flex-col rounded-2xl border bg-white p-6 shadow-sm transition hover:shadow-lg ${
+        selected
+          ? 'border-blue-500 ring-2 ring-blue-100'
+          : 'border-slate-200'
+      }`}
+    >
+      {/* 공모전 상세 페이지 이동 */}
       <Link
         to={`/contests/${contest.id}`}
         className="flex flex-1 flex-col"
       >
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex items-center justify-between gap-3">
           <span className="text-xs font-medium text-slate-500">
             {contest.organizer || '주최 기관 미정'}
           </span>
 
-          <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-600">
+          <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-600">
             {deadlineText}
           </span>
         </div>
@@ -101,13 +114,30 @@ function ContestCard({ contest }: ContestCardProps) {
         </p>
       </Link>
 
-      {/* 공식 사이트 이동은 별도 링크 */}
+      {/* 공모전 비교 선택 */}
+      {onToggleCompare && (
+        <button
+          type="button"
+          onClick={() => onToggleCompare(contest.id)}
+          disabled={compareDisabled && !selected}
+          aria-pressed={selected}
+          className={`mt-4 rounded-lg border px-4 py-3 text-sm font-bold transition ${
+            selected
+              ? 'border-blue-600 bg-blue-600 text-white'
+              : 'border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100'
+          } disabled:cursor-not-allowed disabled:opacity-40`}
+        >
+          {selected ? '✓ 비교 선택됨 (해제)' : '+ 비교에 추가'}
+        </button>
+      )}
+
+      {/* 공식 사이트 이동 */}
       {validOfficialUrl && (
         <a
           href={validOfficialUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-4 rounded-lg bg-blue-600 px-4 py-3 text-center text-sm font-bold text-white hover:bg-blue-700"
+          className="mt-4 rounded-lg bg-slate-800 px-4 py-3 text-center text-sm font-bold text-white hover:bg-slate-900"
         >
           공식 공고 확인하기
         </a>
