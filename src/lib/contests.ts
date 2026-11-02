@@ -19,6 +19,7 @@ export type ContestRecord = {
   prize_amount: number | null
   participation_fee: string | null
   official_url: string | null
+  image_url: string | null
   created_at: string | null
 }
 

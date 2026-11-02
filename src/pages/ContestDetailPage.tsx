@@ -4,154 +4,269 @@ import { Link, useParams } from 'react-router'
 import { supabase } from '../lib/supabase'
 import type { ContestRecord } from '../lib/contests'
 
+function display(value: string | null | undefined) {
+  return value?.trim() || '미정'
+}
+
+function displayArray(value: string[] | null) {
+  return value?.length ? value.join(', ') : '미정'
+}
+
 function ContestDetailPage() {
   const { id } = useParams()
+  const contestId = Number(id)
+
+  const validId =
+    typeof id === 'string' &&
+    /^[1-9]\d*$/.test(id) &&
+    Number.isSafeInteger(contestId)
 
   const [contest, setContest] = useState<ContestRecord | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!validId) return
+
     let active = true
+    let requestId = 0
 
     async function loadContest() {
-      setLoading(true)
-      setError(null)
-      setContest(null)
+      const currentRequest = ++requestId
 
-      const contestId = Number(id)
+      try {
+        const { data, error: queryError } = await supabase
+          .from('contests')
+          .select('*')
+          .eq('id', contestId)
+          .maybeSingle()
 
-      if (!Number.isSafeInteger(contestId) || contestId < 1) {
-        setError('올바르지 않은 공모전 번호입니다.')
-        setLoading(false)
-        return
+        if (queryError) {
+          throw new Error(queryError.message)
+        }
+
+        if (!active || requestId !== currentRequest) return
+
+        setContest((data ?? null) as ContestRecord | null)
+        setError(null)
+      } catch (err) {
+        if (!active || requestId !== currentRequest) return
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : '공모전 정보를 불러오지 못했습니다.'
+        )
+      } finally {
+        if (active && requestId === currentRequest) {
+          setLoading(false)
+        }
       }
-
-      const { data, error: queryError } = await supabase
-        .from('contests')
-        .select('*')
-        .eq('id', contestId)
-        .maybeSingle()
-
-      if (!active) return
-
-      if (queryError) {
-        setError(queryError.message)
-      } else {
-        setContest(data as ContestRecord | null)
-      }
-
-      setLoading(false)
     }
+
+    setLoading(true)
+    setContest(null)
+    setError(null)
 
     void loadContest()
 
+    const channel = supabase
+      .channel(`contest-detail-${contestId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'contests',
+        },
+        () => {
+          void loadContest()
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED' && active) {
+          void loadContest()
+        }
+      })
+
     return () => {
       active = false
+      void supabase.removeChannel(channel)
     }
-  }, [id])
+  }, [contestId, validId])
 
-  if (loading) {
-    return (
-      <main className="p-10 text-center">
-        공모전 정보를 불러오는 중입니다...
-      </main>
-    )
-  }
+  const imageUrl =
+    contest?.image_url &&
+    /^https?:\/\//i.test(contest.image_url)
+      ? contest.image_url
+      : null
 
-  if (error || !contest) {
-    return (
-      <main className="mx-auto max-w-4xl p-10">
-        <h1 className="text-2xl font-bold">
-          {error || '공모전을 찾을 수 없습니다.'}
-        </h1>
-        <Link to="/" className="mt-6 inline-block text-blue-600">
-          ← 메인 페이지로 돌아가기
-        </Link>
-      </main>
-    )
-  }
+  const officialUrl =
+    contest?.official_url &&
+    /^https?:\/\//i.test(contest.official_url)
+      ? contest.official_url
+      : null
 
-  const fields = [
-    ['주최 기관', contest.organizer],
-    ['분야', contest.tags?.join(', ')],
-    ['참가 대상', contest.target?.join(', ')],
-    ['참가 형태', contest.participation_type],
-    ['세부 참가 자격', contest.eligibility_details],
-    ['참가 지역', contest.region],
-    ['접수 시작일', contest.start_date],
-    ['접수 마감일', contest.deadline],
-    ['제출물 유형', contest.submission_type?.join(', ')],
-    ['제출 조건', contest.submission_requirements],
-    ['시상 내역', contest.prize],
-    [
-      '총상금',
-      contest.prize_amount !== null
-        ? `${contest.prize_amount.toLocaleString('ko-KR')}원`
-        : null,
-    ],
-    ['참가 비용', contest.participation_fee],
-  ]
+  const fields = contest
+    ? [
+        { label: '공모전 ID', value: String(contest.id) },
+        { label: '주최 기관', value: display(contest.organizer) },
+        { label: '공모 분야', value: displayArray(contest.tags) },
+        { label: '참가 대상', value: displayArray(contest.target) },
+        {
+          label: '참가 형태',
+          value: display(contest.participation_type),
+        },
+        {
+          label: '세부 참가 자격',
+          value: display(contest.eligibility_details),
+        },
+        { label: '참가 지역', value: display(contest.region) },
+        { label: '접수 시작일', value: display(contest.start_date) },
+        { label: '접수 마감일', value: display(contest.deadline) },
+        {
+          label: '제출물 유형',
+          value: displayArray(contest.submission_type),
+        },
+        {
+          label: '제출 조건',
+          value: display(contest.submission_requirements),
+        },
+        { label: '시상 내역', value: display(contest.prize) },
+        {
+          label: '총상금',
+          value:
+            contest.prize_amount === null
+              ? '미정'
+              : `${contest.prize_amount.toLocaleString('ko-KR')}원`,
+        },
+        {
+          label: '참가 비용',
+          value: display(contest.participation_fee),
+        },
+        {
+          label: '공식 공고 URL',
+          value: display(contest.official_url),
+        },
+        {
+          label: '등록일',
+          value: contest.created_at
+            ? new Date(contest.created_at).toLocaleString('ko-KR')
+            : '미정',
+        },
+      ]
+    : []
 
   return (
     <div className="min-h-screen bg-[#f5f8ff]">
-      <main className="mx-auto max-w-4xl px-5 py-10">
-
+      <main className="mx-auto max-w-[1100px] px-5 py-10">
         <Link
-          to="/"
+          to="/contests"
           className="text-sm font-medium text-blue-600"
         >
           ← 공모전 목록으로 돌아가기
         </Link>
 
-        <section className="mt-6 rounded-2xl bg-white p-8 shadow-sm">
-          <p className="mb-3 text-sm text-slate-500">
-            공모전 상세 정보
+        {!validId ? (
+          <p className="mt-10 text-slate-600">
+            잘못된 공모전 주소입니다.
           </p>
-
-          <h1 className="text-3xl font-extrabold text-slate-900">
-            {contest.title}
-          </h1>
-
-          <p className="mt-6 whitespace-pre-wrap text-slate-600">
-            {contest.description || '공모전 설명이 없습니다.'}
+        ) : loading ? (
+          <p className="mt-10 text-slate-500">
+            공모전 정보를 불러오는 중입니다...
           </p>
-        </section>
-
-        <section className="mt-6 rounded-2xl bg-white p-8 shadow-sm">
-          <h2 className="mb-6 text-xl font-bold">
-            기본 정보 및 참가 조건
-          </h2>
-
-          <div className="divide-y divide-slate-100">
-            {fields.map(([label, value]) => (
-              <div
-                key={label}
-                className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[160px_1fr]"
-              >
-                <span className="font-medium text-slate-500">
-                  {label}
-                </span>
-
-                <span className="whitespace-pre-wrap text-slate-900">
-                  {value || '정보 없음'}
-                </span>
-              </div>
-            ))}
+        ) : error ? (
+          <div className="mt-8 rounded-xl bg-red-50 p-6 text-red-600">
+            데이터 조회 오류: {error}
           </div>
+        ) : !contest ? (
+          <p className="mt-10 text-slate-600">
+            해당 공모전을 찾을 수 없습니다.
+          </p>
+        ) : (
+          <>
+            <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
+              <div className="grid gap-8 md:grid-cols-[300px_1fr]">
 
-          {contest.official_url &&
-            /^https?:\/\//i.test(contest.official_url) && (
-              <a
-                href={contest.official_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-8 inline-block rounded-xl bg-blue-600 px-6 py-3 font-bold text-white"
-              >
-                공식 공고 확인하기
-              </a>
-            )}
-        </section>
+                {/* 공모전 포스터 */}
+                <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-xl bg-slate-100">
+                  {imageUrl ? (
+                    <img
+                      src={imageUrl}
+                      alt={`${contest.title} 포스터`}
+                      className="max-h-[500px] w-full object-contain"
+                    />
+                  ) : (
+                    <p className="text-sm text-slate-400">
+                      등록된 포스터가 없습니다.
+                    </p>
+                  )}
+                </div>
+
+                {/* 공모전 기본 정보 */}
+                <div>
+                  <p className="text-sm font-medium text-blue-600">
+                    {display(contest.organizer)}
+                  </p>
+
+                  <h1 className="mt-3 text-3xl font-extrabold leading-tight text-slate-900">
+                    {contest.title}
+                  </h1>
+
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    {(contest.tags ?? []).map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-600"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+
+                  <p className="mt-6 whitespace-pre-wrap text-sm leading-7 text-slate-600">
+                    {display(contest.description)}
+                  </p>
+
+                  {officialUrl && (
+                    <a
+                      href={officialUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-7 inline-block rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white hover:bg-blue-700"
+                    >
+                      공식 공고 확인하기 ↗
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 기존 공모전 상세 항목 */}
+            <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
+              <h2 className="text-xl font-bold text-slate-900">
+                공모전 상세 정보
+              </h2>
+
+              <dl className="mt-6 divide-y divide-slate-100">
+                {fields.map((field) => (
+                  <div
+                    key={field.label}
+                    className="grid gap-2 py-4 sm:grid-cols-[190px_1fr]"
+                  >
+                    <dt className="text-sm font-semibold text-slate-500">
+                      {field.label}
+                    </dt>
+
+                    <dd className="break-words whitespace-pre-wrap text-sm leading-6 text-slate-800">
+                      {field.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          </>
+        )}
       </main>
     </div>
   )
