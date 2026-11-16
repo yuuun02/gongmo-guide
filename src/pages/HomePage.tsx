@@ -1,16 +1,28 @@
 
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router'
+
 import Header from '../components/Header'
 import ContestCard from '../components/ContestCard'
 import { supabase } from '../lib/supabase'
-import { useNavigate } from 'react-router'
 import {
   getContests,
   type ContestRecord,
 } from '../lib/contests'
+
 import '../App.css'
 
+function getLocalDate(date: Date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+
+  return `${year}-${month}-${day}`
+}
+
 function HomePage() {
+  const navigate = useNavigate()
+
   const [contests, setContests] = useState<ContestRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -19,7 +31,6 @@ function HomePage() {
   const [category, setCategory] = useState('전체')
 
   const [realtimeStatus, setRealtimeStatus] = useState('연결 중')
-  const navigate = useNavigate()
 
   // Supabase 데이터 조회 및 실시간 구독
   useEffect(() => {
@@ -51,10 +62,8 @@ function HomePage() {
       }
     }
 
-    // 최초 데이터 조회
     void loadContests()
 
-    // 공모전 데이터 변경 감지
     const channel = supabase
       .channel('contests-realtime')
       .on(
@@ -65,7 +74,6 @@ function HomePage() {
           table: 'contests',
         },
         () => {
-          // 데이터 변경 시 최신 목록 다시 조회
           void loadContests()
         }
       )
@@ -84,25 +92,47 @@ function HomePage() {
         }
       })
 
-    // 페이지를 벗어나면 실시간 구독 해제
     return () => {
       active = false
       void supabase.removeChannel(channel)
     }
   }, [])
 
-  // DB에 등록된 태그로 카테고리 생성
+  const today = getLocalDate(new Date())
+
+  // 마감되지 않은 공모전
+  const activeContests = contests.filter(
+    (contest) =>
+      contest.deadline === null ||
+      contest.deadline >= today
+  )
+
+  // NEW: 실제 접수 중인 공모전
+  // 시작일 <= 오늘 <= 마감일
+  const acceptingContests = contests.filter(
+    (contest) =>
+      contest.start_date !== null &&
+      contest.deadline !== null &&
+      contest.start_date <= today &&
+      contest.deadline >= today
+  )
+
+  const acceptingCount = acceptingContests.length
+
+  // 진행 중인 공모전의 카테고리만 생성
   const categories = [
     '전체',
     ...Array.from(
       new Set(
-        contests.flatMap((contest) => contest.tags ?? [])
+        activeContests.flatMap(
+          (contest) => contest.tags ?? []
+        )
       )
     ).sort((a, b) => a.localeCompare(b, 'ko')),
   ]
 
   // 검색 및 카테고리 필터
-  const filteredContests = contests.filter((contest) => {
+  const filteredContests = activeContests.filter((contest) => {
     const keyword = search.toLowerCase().trim()
 
     const searchableText = [
@@ -125,48 +155,51 @@ function HomePage() {
     return matchesSearch && matchesCategory
   })
 
-  // 기본적으로 공모전 3개 표시
+  // 기본 3개 표시
   const visibleContests =
     search || category !== '전체'
       ? filteredContests
       : filteredContests.slice(0, 3)
 
   // 14일 이내 마감 공모전
-  const urgentCount = contests.filter((contest) => {
-    if (!contest.deadline) return false
+  const after14Days = new Date()
+  after14Days.setDate(after14Days.getDate() + 14)
 
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
+  const soonDate = getLocalDate(after14Days)
 
-    const endDate = new Date(
-      `${contest.deadline}T00:00:00`
-    )
+  const urgentCount = activeContests.filter(
+    (contest) =>
+      contest.deadline !== null &&
+      contest.deadline >= today &&
+      contest.deadline <= soonDate
+  ).length
 
-    const days = Math.ceil(
-      (endDate.getTime() - today.getTime()) / 86400000
-    )
-
-    return days >= 0 && days <= 14
-  }).length
-
-  // 대학생 참여 가능 공모전
-  const studentCount = contests.filter((contest) =>
-    (contest.target ?? []).includes('대학생')
+  // 마감되지 않은 대학생 참여 가능 공모전
+  const studentCount = activeContests.filter(
+    (contest) =>
+      (contest.target ?? []).includes('대학생')
   ).length
 
   const moveToContests = () => {
     navigate('/contests')
   }
 
-  const handleSearch = () => {
-  const keyword = search.trim()
-
-  if (keyword) {
-    navigate(`/contests?search=${encodeURIComponent(keyword)}`)
-  } else {
-    navigate('/contests')
+  // NEW: 접수 중 필터가 적용된 목록으로 이동
+  const moveToAcceptingContests = () => {
+    navigate('/contests?deadline=open')
   }
-}
+
+  const handleSearch = () => {
+    const keyword = search.trim()
+
+    if (keyword) {
+      navigate(
+        `/contests?search=${encodeURIComponent(keyword)}`
+      )
+    } else {
+      navigate('/contests')
+    }
+  }
 
   return (
     <div className="min-h-screen bg-[#f5f8ff]">
@@ -194,7 +227,7 @@ function HomePage() {
             onSubmit={(event) => {
               event.preventDefault()
               handleSearch()
-            }}    
+            }}
             className="mt-8 flex max-w-2xl gap-2"
           >
             <input
@@ -218,6 +251,7 @@ function HomePage() {
             {categories.map((item) => (
               <button
                 key={item}
+                type="button"
                 onClick={() => setCategory(item)}
                 className={`rounded-full px-4 py-2 text-sm ${
                   category === item
@@ -231,30 +265,56 @@ function HomePage() {
           </div>
         </section>
 
-        {/* 통계 */}
-        <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {/* 통계: 3개 → 4개 */}
+        <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+
+          {/* 전체 등록 공모전 */}
           <div className="rounded-xl bg-white p-6 shadow-sm">
             <p className="text-sm text-slate-500">
               등록된 공모전
             </p>
+
             <p className="mt-2 text-2xl font-bold">
               {loading ? '-' : contests.length}개
             </p>
           </div>
 
+          {/* NEW: 접수 중 공모전 */}
+          <button
+            type="button"
+            onClick={moveToAcceptingContests}
+            className="group cursor-pointer rounded-xl border border-blue-100 bg-white p-6 text-left shadow-sm transition hover:border-blue-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+          >
+            <p className="text-sm text-slate-500">
+              접수 중 공모전
+            </p>
+
+            <p className="mt-2 text-2xl font-bold text-blue-600">
+              {loading ? '-' : acceptingCount}개
+            </p>
+
+            <p className="mt-3 text-xs font-medium text-blue-600">
+              접수 중 공모전 보기 →
+            </p>
+          </button>
+
+          {/* 14일 이내 마감 */}
           <div className="rounded-xl bg-white p-6 shadow-sm">
             <p className="text-sm text-slate-500">
               14일 이내 마감
             </p>
+
             <p className="mt-2 text-2xl font-bold">
               {loading ? '-' : urgentCount}개
             </p>
           </div>
 
+          {/* 대학생 참여 가능 */}
           <div className="rounded-xl bg-white p-6 shadow-sm">
             <p className="text-sm text-slate-500">
               대학생 참여 가능
             </p>
+
             <p className="mt-2 text-2xl font-bold">
               {loading ? '-' : studentCount}개
             </p>
@@ -274,37 +334,35 @@ function HomePage() {
 
               <p className="mt-2 text-sm text-slate-500">
                 총 {filteredContests.length}개의 공모전
+                {' · 마감된 공모전 제외'}
               </p>
 
-              {/* 실시간 연결 상태 */}
               <p className="mt-2 text-xs text-slate-400">
                 실시간 데이터 연결: {realtimeStatus}
               </p>
             </div>
 
             <button
-              onClick={() => navigate('/contests')}
+              type="button" 
+              onClick={() => navigate('/contests?includeClosed=true')}
               className="font-semibold text-blue-600"
             >
               전체보기 →
             </button>
           </div>
 
-          {/* 로딩 */}
           {loading && (
             <p className="py-10 text-center text-slate-500">
               공모전 정보를 불러오는 중입니다...
             </p>
           )}
 
-          {/* 오류 */}
           {error && (
             <p className="rounded-xl bg-red-50 p-5 text-red-600">
               데이터 조회 오류: {error}
             </p>
           )}
 
-          {/* 조회 결과 */}
           {!loading && !error && (
             visibleContests.length > 0 ? (
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
@@ -317,7 +375,7 @@ function HomePage() {
               </div>
             ) : (
               <div className="rounded-xl bg-white p-12 text-center text-slate-500">
-                등록된 공모전이 없습니다.
+                조건에 맞는 공모전이 없습니다.
               </div>
             )
           )}
