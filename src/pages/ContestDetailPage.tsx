@@ -26,11 +26,10 @@ function ContestDetailPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  // NEW: 로딩에 실패한 이미지 URL 저장
   const [failedImageUrl, setFailedImageUrl] =
     useState<string | null>(null)
 
-  // Supabase 데이터 조회 및 실시간 갱신
+  // Supabase 조회 및 실시간 갱신
   useEffect(() => {
     if (!validId) return
 
@@ -101,26 +100,23 @@ function ContestDetailPage() {
     }
   }, [contestId, validId])
 
-  // 포스터 URL 검사
   const imageUrl =
     contest?.image_url &&
     /^https?:\/\//i.test(contest.image_url)
       ? contest.image_url
       : null
 
-  // NEW: 이미지 로딩 실패 여부 확인
   const showImage =
     imageUrl !== null &&
     failedImageUrl !== imageUrl
 
-  // 공식 공고 URL 검사
   const officialUrl =
     contest?.official_url &&
     /^https?:\/\//i.test(contest.official_url)
       ? contest.official_url
       : null
 
-  // 상세 정보 목록
+  // 상세 정보 데이터
   const fields = contest
     ? [
         {
@@ -197,7 +193,7 @@ function ContestDetailPage() {
 
   return (
     <div className="min-h-screen bg-[#f5f8ff]">
-      <main className="mx-auto max-w-[1100px] px-5 py-10">
+      <main className="mx-auto max-w-[1100px] px-4 py-7 sm:px-5 sm:py-10">
 
         <Link
           to="/contests"
@@ -225,11 +221,11 @@ function ContestDetailPage() {
         ) : (
           <>
             {/* 공모전 기본 정보 */}
-            <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
-              <div className="grid gap-8 md:grid-cols-[300px_1fr]">
+            <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:mt-8 sm:p-8">
+              <div className="grid gap-5 md:grid-cols-[300px_1fr] md:gap-8">
 
-                {/* NEW: 이미지 오류 처리 */}
-                <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-xl bg-slate-100">
+                {/* 포스터 */}
+                <div className="flex h-48 items-center justify-center overflow-hidden rounded-xl bg-slate-100 sm:h-auto sm:min-h-72">
                   {showImage ? (
                     <img
                       src={imageUrl}
@@ -237,14 +233,11 @@ function ContestDetailPage() {
                       onError={() => {
                         setFailedImageUrl(imageUrl)
                       }}
-                      className="max-h-[500px] w-full object-contain"
+                      className="h-full max-h-[500px] w-full object-contain"
                     />
                   ) : (
                     <div className="flex flex-col items-center gap-2 text-slate-400">
-                      <span className="text-4xl">
-                        ▧
-                      </span>
-
+                      <span className="text-3xl">▧</span>
                       <p className="text-sm">
                         포스터 미등록
                       </p>
@@ -252,17 +245,17 @@ function ContestDetailPage() {
                   )}
                 </div>
 
-                {/* 공모전 기본 정보 */}
+                {/* 기본 정보 */}
                 <div>
                   <p className="text-sm font-medium text-blue-600">
                     {display(contest.organizer)}
                   </p>
 
-                  <h1 className="mt-3 text-3xl font-extrabold leading-tight text-slate-900">
+                  <h1 className="mt-2 text-2xl font-extrabold leading-tight text-slate-900 sm:mt-3 sm:text-3xl">
                     {contest.title}
                   </h1>
 
-                  <div className="mt-5 flex flex-wrap gap-2">
+                  <div className="mt-4 flex flex-wrap gap-2 sm:mt-5">
                     {(contest.tags ?? []).map((tag) => (
                       <span
                         key={tag}
@@ -273,7 +266,7 @@ function ContestDetailPage() {
                     ))}
                   </div>
 
-                  <p className="mt-6 whitespace-pre-wrap text-sm leading-7 text-slate-600">
+                  <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600 sm:mt-6 sm:leading-7">
                     {display(contest.description)}
                   </p>
 
@@ -282,32 +275,39 @@ function ContestDetailPage() {
                       href={officialUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="mt-7 inline-block rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white hover:bg-blue-700"
+                      className="mt-5 inline-block rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 sm:mt-7"
                     >
                       공식 공고 확인하기 ↗
                     </a>
                   )}
                 </div>
               </div>
-            </div>
+            </section>
 
-            {/* 공모전 상세 항목 */}
-            <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
-              <h2 className="text-xl font-bold text-slate-900">
+            {/* 공모전 상세 정보 */}
+            <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:mt-8 sm:p-8">
+              <h2 className="text-lg font-bold text-slate-900 sm:text-xl">
                 공모전 상세 정보
               </h2>
 
-              <dl className="mt-6 divide-y divide-slate-100">
+              {/* 모바일: 항목명 왼쪽, 내용 오른쪽 */}
+              <dl className="mt-4 divide-y divide-slate-100 sm:mt-6">
                 {fields.map((field) => (
                   <div
                     key={field.label}
-                    className="grid gap-2 py-4 sm:grid-cols-[190px_1fr]"
+                    className="grid grid-cols-[96px_minmax(0,1fr)] items-start gap-x-3 py-3 sm:grid-cols-[190px_minmax(0,1fr)] sm:gap-x-5 sm:py-4"
                   >
-                    <dt className="text-sm font-semibold text-slate-500">
+                    <dt className="text-xs font-semibold leading-6 text-slate-500 sm:text-sm">
                       {field.label}
                     </dt>
 
-                    <dd className="break-words whitespace-pre-wrap text-sm leading-6 text-slate-800">
+                    <dd
+                      className={`min-w-0 whitespace-pre-wrap break-words text-sm leading-6 text-slate-800 ${
+                        field.label === '공식 공고 URL'
+                          ? 'break-all'
+                          : ''
+                      }`}
+                    >
                       {field.value}
                     </dd>
                   </div>

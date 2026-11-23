@@ -9,6 +9,30 @@ import {
   getCompareHighlights,
 } from '../lib/contestAnalysis'
 
+type CompareGroup =
+  | 'basic'
+  | 'schedule'
+  | 'submission'
+  | 'award'
+
+type ComparisonField = {
+  label: string
+  group: CompareGroup
+  get: (contest: ContestRecord) => string
+}
+
+const COMPARE_GROUPS: {
+  id: CompareGroup
+  label: string
+}[] = [
+  { id: 'basic', label: '기본 정보' },
+  { id: 'schedule', label: '일정·접수' },
+  { id: 'submission', label: '제출 조건' },
+  { id: 'award', label: '시상·상금' },
+]
+
+const COMPARE_LABELS = ['A', 'B', 'C']
+
 function display(value: string | null | undefined) {
   return value?.trim() || '정보 없음'
 }
@@ -17,76 +41,102 @@ function displayArray(value: string[] | null) {
   return value?.length ? value.join(', ') : '정보 없음'
 }
 
-const comparisonFields = [
+function getOfficialUrl(url: string | null) {
+  return url && /^https?:\/\//i.test(url)
+    ? url
+    : null
+}
+
+// 비교 항목 및 모바일 카테고리
+const comparisonFields: ComparisonField[] = [
   {
     label: '주최 기관',
-    get: (c: ContestRecord) => display(c.organizer),
+    group: 'basic',
+    get: (c) => display(c.organizer),
   },
   {
     label: '공모 분야',
-    get: (c: ContestRecord) => displayArray(c.tags),
+    group: 'basic',
+    get: (c) => displayArray(c.tags),
   },
   {
     label: '참가 대상',
-    get: (c: ContestRecord) => displayArray(c.target),
+    group: 'basic',
+    get: (c) => displayArray(c.target),
   },
   {
     label: '참가 형태',
-    get: (c: ContestRecord) => display(c.participation_type),
+    group: 'basic',
+    get: (c) => display(c.participation_type),
   },
   {
     label: '세부 참가 자격',
-    get: (c: ContestRecord) => display(c.eligibility_details),
+    group: 'basic',
+    get: (c) => display(c.eligibility_details),
   },
   {
     label: '참가 지역',
-    get: (c: ContestRecord) => display(c.region),
+    group: 'basic',
+    get: (c) => display(c.region),
   },
   {
     label: '접수 시작일',
-    get: (c: ContestRecord) => display(c.start_date),
+    group: 'schedule',
+    get: (c) => display(c.start_date),
   },
   {
     label: '접수 마감일',
-    get: (c: ContestRecord) => display(c.deadline),
+    group: 'schedule',
+    get: (c) => display(c.deadline),
   },
   {
     label: '접수 상태',
-    get: (c: ContestRecord) => getContestMetrics(c).status,
+    group: 'schedule',
+    get: (c) => getContestMetrics(c).status,
   },
   {
     label: '마감까지 남은 기간',
-    get: (c: ContestRecord) => getContestMetrics(c).daysText,
+    group: 'schedule',
+    get: (c) => getContestMetrics(c).daysText,
   },
   {
     label: '제출물 유형',
-    get: (c: ContestRecord) => displayArray(c.submission_type),
+    group: 'submission',
+    get: (c) => displayArray(c.submission_type),
   },
   {
     label: '제출물 유형 수',
-    get: (c: ContestRecord) => {
+    group: 'submission',
+    get: (c) => {
       const count = getContestMetrics(c).submissionCount
-      return count === null ? '정보 없음' : `${count}종`
+
+      return count === null
+        ? '정보 없음'
+        : `${count}종`
     },
   },
   {
     label: '제출 조건',
-    get: (c: ContestRecord) => display(c.submission_requirements),
+    group: 'submission',
+    get: (c) => display(c.submission_requirements),
   },
   {
     label: '시상 내역',
-    get: (c: ContestRecord) => display(c.prize),
+    group: 'award',
+    get: (c) => display(c.prize),
   },
   {
     label: '총상금',
-    get: (c: ContestRecord) =>
+    group: 'award',
+    get: (c) =>
       c.prize_amount === null
         ? '정보 없음'
         : `${c.prize_amount.toLocaleString('ko-KR')}원`,
   },
   {
     label: '참가 비용',
-    get: (c: ContestRecord) => display(c.participation_fee),
+    group: 'award',
+    get: (c) => display(c.participation_fee),
   },
 ]
 
@@ -94,7 +144,7 @@ function ComparePage() {
   const [searchParams] = useSearchParams()
   const rawIds = searchParams.get('ids') ?? ''
 
-  // URL에서 유효한 공모전 ID만 추출
+  // URL에서 유효한 ID 최대 3개 추출
   const ids = useMemo(() => {
     return Array.from(
       new Set(
@@ -112,7 +162,11 @@ function ComparePage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  // Supabase 조회 및 실시간 업데이트
+  // NEW: 모바일 비교 카테고리
+  const [activeGroup, setActiveGroup] =
+    useState<CompareGroup>('basic')
+
+  // Supabase 데이터 조회 및 실시간 갱신
   useEffect(() => {
     if (ids.length === 0) return
 
@@ -132,20 +186,23 @@ function ComparePage() {
           throw new Error(queryError.message)
         }
 
-        if (!active || currentRequest !== requestId) return
+        if (!active || requestId !== currentRequest) return
 
         const records = (data ?? []) as ContestRecord[]
 
-        // 선택한 순서 유지
+        // 비교 대상으로 선택한 순서 유지
         const ordered = ids.flatMap((id) => {
-          const contest = records.find((item) => item.id === id)
+          const contest = records.find(
+            (item) => item.id === id
+          )
+
           return contest ? [contest] : []
         })
 
         setContests(ordered)
         setError(null)
       } catch (err) {
-        if (!active || currentRequest !== requestId) return
+        if (!active || requestId !== currentRequest) return
 
         setError(
           err instanceof Error
@@ -153,7 +210,7 @@ function ComparePage() {
             : '공모전 정보를 불러오지 못했습니다.'
         )
       } finally {
-        if (active && currentRequest === requestId) {
+        if (active && requestId === currentRequest) {
           setLoading(false)
         }
       }
@@ -190,21 +247,31 @@ function ComparePage() {
     }
   }, [ids])
 
+  // 자동 비교 분석
   const highlights = getCompareHighlights(contests)
 
-  // NEW: 삭제되었거나 조회할 수 없는 공모전 ID
+  // 삭제되었거나 조회할 수 없는 ID
   const missingIds = ids.filter(
     (id) => !contests.some((contest) => contest.id === id)
   )
 
-  // NEW: 마감된 공모전 확인
+  // 마감된 공모전
   const closedContests = contests.filter(
     (contest) => getContestMetrics(contest).status === '마감'
   )
 
+  // NEW: 모바일에서 선택한 카테고리의 항목만 표시
+  const mobileFields = comparisonFields.filter(
+    (field) => field.group === activeGroup
+  )
+
+  const activeGroupLabel =
+    COMPARE_GROUPS.find((group) => group.id === activeGroup)
+      ?.label ?? '기본 정보'
+
   return (
     <div className="min-h-screen bg-[#f5f8ff]">
-      <main className="mx-auto max-w-[1180px] px-5 py-10">
+      <main className="mx-auto max-w-[1180px] px-5 py-8 sm:py-10">
 
         <Link
           to="/contests"
@@ -213,18 +280,20 @@ function ComparePage() {
           ← 공모전 목록으로 돌아가기
         </Link>
 
+        {/* 페이지 소개 */}
         <div className="mt-8">
-          <h1 className="text-3xl font-extrabold text-slate-900">
+          <h1 className="text-2xl font-extrabold text-slate-900 sm:text-3xl">
             공모전 비교하기
           </h1>
 
-          <p className="mt-3 text-sm text-slate-500">
-            선택한 공모전의 참가 조건과 주요 정보를 비교해 보세요.
+          <p className="mt-3 text-sm leading-6 text-slate-500">
+            선택한 공모전의 참가 조건과 주요 정보를
+            비교해 보세요.
           </p>
         </div>
 
         {ids.length === 0 ? (
-          <div className="mt-8 rounded-2xl bg-white p-10 text-center">
+          <div className="mt-8 rounded-2xl bg-white p-8 text-center">
             <p className="font-semibold text-slate-800">
               비교할 공모전이 선택되지 않았습니다.
             </p>
@@ -246,17 +315,17 @@ function ComparePage() {
           </div>
         ) : (
           <>
-            {/* NEW: 삭제된 공모전 안내 */}
+            {/* 조회 불가 공모전 안내 */}
             {missingIds.length > 0 && (
               <div
                 role="alert"
-                className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-5"
+                className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:p-5"
               >
                 <p className="font-bold text-amber-900">
                   일부 공모전을 조회할 수 없습니다.
                 </p>
 
-                <p className="mt-2 text-sm text-amber-800">
+                <p className="mt-2 text-sm leading-6 text-amber-800">
                   공모전 ID {missingIds.join(', ')}번은
                   삭제되었거나 현재 조회할 수 없습니다.
                   조회 가능한 공모전만 비교합니다.
@@ -264,29 +333,31 @@ function ComparePage() {
               </div>
             )}
 
-            {/* NEW: 마감된 공모전 안내 */}
+            {/* 마감 공모전 안내 */}
             {closedContests.length > 0 && (
               <div
                 role="status"
-                className="mt-6 rounded-xl border border-slate-200 bg-slate-100 p-5"
+                className="mt-6 rounded-xl border border-slate-200 bg-slate-100 p-4 sm:p-5"
               >
                 <p className="font-bold text-slate-800">
                   마감된 공모전이 포함되어 있습니다.
                 </p>
 
-                <p className="mt-2 text-sm leading-6 text-slate-600">
-                  {closedContests.map((contest) => contest.title).join(', ')}
+                <p className="mt-2 break-words text-sm leading-6 text-slate-600">
+                  {closedContests
+                    .map((contest) => contest.title)
+                    .join(', ')}
                 </p>
 
-                <p className="mt-2 text-xs text-slate-500">
-                  해당 공모전은 접수 마감일이 지난 상태입니다.
+                <p className="mt-2 text-xs leading-5 text-slate-500">
+                  접수 마감일이 지난 공모전입니다.
                   과거 공모전 정보도 비교할 수 있도록 유지합니다.
                 </p>
               </div>
             )}
 
             {contests.length === 0 ? (
-              <div className="mt-8 rounded-xl bg-white p-10 text-center">
+              <div className="mt-8 rounded-xl bg-white p-8 text-center">
                 <p className="font-semibold text-slate-800">
                   비교할 수 있는 공모전이 없습니다.
                 </p>
@@ -304,9 +375,9 @@ function ComparePage() {
                   총 {contests.length}개 공모전 비교
                 </p>
 
-                {/* 자동 비교 분석 */}
+                {/* 기존 자동 비교 분석 */}
                 <section className="mt-8">
-                  <h2 className="text-2xl font-bold text-slate-900">
+                  <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">
                     한눈에 보는 비교 분석
                   </h2>
 
@@ -324,13 +395,13 @@ function ComparePage() {
                       {highlights.map((highlight) => (
                         <div
                           key={highlight.title}
-                          className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+                          className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
                         >
                           <p className="text-sm font-medium text-slate-500">
                             {highlight.title}
                           </p>
 
-                          <p className="mt-4 text-2xl font-extrabold text-blue-600">
+                          <p className="mt-3 break-words text-xl font-extrabold text-blue-600 sm:text-2xl">
                             {highlight.value}
                           </p>
 
@@ -348,17 +419,163 @@ function ComparePage() {
 
                   <p className="mt-4 text-xs leading-6 text-slate-500">
                     정보가 없는 항목은 분석에서 제외합니다.
-                    제출물 유형 수가 실제 준비 난이도를 의미하지는 않습니다.
+                    제출물 유형 수가 실제 준비 난이도를
+                    의미하지는 않습니다.
                   </p>
                 </section>
 
-                {/* 상세 비교표 */}
+                {/* 상세 비교 영역 */}
                 <section className="mt-12">
-                  <h2 className="mb-5 text-2xl font-bold text-slate-900">
+                  <h2 className="mb-5 text-xl font-bold text-slate-900 sm:text-2xl">
                     공모전 상세 비교
                   </h2>
 
-                  <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  {/* ======================================
+                      모바일 전용 비교 UI
+                      768px 미만에서만 표시
+                     ====================================== */}
+                  <div className="md:hidden">
+
+                    {/* 비교 대상 목록 */}
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        비교 대상
+                      </h3>
+
+                      <div className="mt-3 space-y-3">
+                        {contests.map((contest, index) => {
+                          const status =
+                            getContestMetrics(contest).status
+
+                          const officialUrl =
+                            getOfficialUrl(contest.official_url)
+
+                          return (
+                            <div
+                              key={contest.id}
+                              className="flex min-w-0 items-start gap-3 border-t border-slate-100 pt-3"
+                            >
+                              {/* A, B, C 구분 */}
+                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-xs font-bold text-blue-700">
+                                {COMPARE_LABELS[index]}
+                              </span>
+
+                              <div className="min-w-0 flex-1">
+                                <p className="break-words text-sm font-semibold leading-6 text-slate-900">
+                                  {contest.title}
+                                </p>
+
+                                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                                  {status === '마감' && (
+                                    <span className="rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-500">
+                                      마감
+                                    </span>
+                                  )}
+
+                                  <Link
+                                    to={`/contests/${contest.id}`}
+                                    className="text-xs font-medium text-blue-600"
+                                  >
+                                    상세 정보 →
+                                  </Link>
+
+                                  {officialUrl && (
+                                    <a
+                                      href={officialUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-xs font-medium text-blue-600"
+                                    >
+                                      공식 공고 ↗
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 비교 카테고리 선택 */}
+                    <div
+                      className="mt-5 grid grid-cols-2 gap-2"
+                      aria-label="비교 항목 선택"
+                    >
+                      {COMPARE_GROUPS.map((group) => (
+                        <button
+                          key={group.id}
+                          type="button"
+                          aria-pressed={
+                            activeGroup === group.id
+                          }
+                          onClick={() =>
+                            setActiveGroup(group.id)
+                          }
+                          className={`rounded-xl border px-3 py-3 text-sm font-semibold transition ${
+                            activeGroup === group.id
+                              ? 'border-blue-600 bg-blue-50 text-blue-700'
+                              : 'border-slate-200 bg-white text-slate-600'
+                          }`}
+                        >
+                          {group.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* 선택한 카테고리의 비교 항목 */}
+                    <div className="mt-6">
+                      <h3 className="text-lg font-bold text-slate-900">
+                        {activeGroupLabel}
+                      </h3>
+
+                      <p className="mt-1 text-xs text-slate-500">
+                        같은 항목을 공모전별로 비교합니다.
+                      </p>
+
+                      <div className="mt-4 space-y-3">
+                        {mobileFields.map((field) => (
+                          <div
+                            key={field.label}
+                            className="rounded-xl border border-slate-200 bg-white p-4"
+                          >
+                            <h4 className="font-bold text-slate-900">
+                              {field.label}
+                            </h4>
+
+                            <div className="mt-3 divide-y divide-slate-100">
+                              {contests.map((contest, index) => (
+                                <div
+                                  key={contest.id}
+                                  className="flex min-w-0 items-start gap-3 py-3"
+                                >
+                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-xs font-bold text-blue-700">
+                                    {COMPARE_LABELS[index]}
+                                  </span>
+
+                                  <div className="min-w-0 flex-1">
+                                    <p className="break-words text-xs leading-5 text-slate-500">
+                                      {contest.title}
+                                    </p>
+
+                                    <p className="mt-1 whitespace-pre-wrap break-words text-sm font-medium leading-6 text-slate-800">
+                                      {field.get(contest)}
+                                    </p>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* ======================================
+                      데스크톱 비교표
+                      768px 이상에서만 표시
+                     ====================================== */}
+                  <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm md:block">
                     <table className="w-full min-w-[650px] border-collapse text-left text-sm">
 
                       <thead>
@@ -371,22 +588,22 @@ function ComparePage() {
                           </th>
 
                           {contests.map((contest) => {
-                            const status = getContestMetrics(contest).status
+                            const status =
+                              getContestMetrics(contest).status
 
                             return (
                               <th
-                                scope="col"
                                 key={contest.id}
+                                scope="col"
                                 className="min-w-[200px] border-b border-l border-slate-200 p-5 align-top"
                               >
-                                {/* NEW: 마감 상태 표시 */}
                                 {status === '마감' && (
                                   <span className="mb-3 inline-block rounded-full bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-600">
                                     마감
                                   </span>
                                 )}
 
-                                <p className="text-base font-bold text-slate-900">
+                                <p className="break-words text-base font-bold text-slate-900">
                                   {contest.title}
                                 </p>
 
@@ -423,6 +640,7 @@ function ComparePage() {
                           </tr>
                         ))}
 
+                        {/* 공식 공고 링크 */}
                         <tr>
                           <th
                             scope="row"
@@ -432,16 +650,17 @@ function ComparePage() {
                           </th>
 
                           {contests.map((contest) => {
-                            const url = contest.official_url
+                            const officialUrl =
+                              getOfficialUrl(contest.official_url)
 
                             return (
                               <td
                                 key={contest.id}
                                 className="border-l border-slate-100 p-5"
                               >
-                                {url && /^https?:\/\//i.test(url) ? (
+                                {officialUrl ? (
                                   <a
-                                    href={url}
+                                    href={officialUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="font-semibold text-blue-600"
