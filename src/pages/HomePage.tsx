@@ -29,8 +29,8 @@ function HomePage() {
 
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('전체')
-
-  const [realtimeStatus, setRealtimeStatus] = useState('연결 중')
+  const [realtimeStatus, setRealtimeStatus] =
+    useState('연결 중')
 
   // Supabase 데이터 조회 및 실시간 구독
   useEffect(() => {
@@ -107,8 +107,7 @@ function HomePage() {
       contest.deadline >= today
   )
 
-  // NEW: 실제 접수 중인 공모전
-  // 시작일 <= 오늘 <= 마감일
+  // 접수 중인 공모전
   const acceptingContests = contests.filter(
     (contest) =>
       contest.start_date !== null &&
@@ -119,7 +118,7 @@ function HomePage() {
 
   const acceptingCount = acceptingContests.length
 
-  // 진행 중인 공모전의 카테고리만 생성
+  // 카테고리 생성
   const categories = [
     '전체',
     ...Array.from(
@@ -174,7 +173,7 @@ function HomePage() {
       contest.deadline <= soonDate
   ).length
 
-  // 마감되지 않은 대학생 참여 가능 공모전
+  // 대학생 참여 가능 공모전
   const studentCount = activeContests.filter(
     (contest) =>
       (contest.target ?? []).includes('대학생')
@@ -184,7 +183,6 @@ function HomePage() {
     navigate('/contests')
   }
 
-  // NEW: 접수 중 필터가 적용된 목록으로 이동
   const moveToAcceptingContests = () => {
     navigate('/contests?deadline=open')
   }
@@ -200,6 +198,17 @@ function HomePage() {
       navigate('/contests')
     }
   }
+
+  // 통계 카드 공통 스타일
+  // 모바일 높이 100px / 데스크톱 높이 140px
+  const statCardClass =
+    'flex h-[100px] min-w-0 flex-col justify-between rounded-xl border border-transparent bg-white p-3 shadow-sm sm:h-[140px] sm:p-6'
+
+  const statLabelClass =
+    'text-xs leading-5 text-slate-500 sm:text-sm'
+
+  const statValueClass =
+    'text-xl font-bold leading-none text-slate-900 sm:text-2xl'
 
   return (
     <div className="min-h-screen bg-[#f5f8ff]">
@@ -265,57 +274,60 @@ function HomePage() {
           </div>
         </section>
 
-        {/* 통계: 3개 → 4개 */}
-        <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 모바일 2x2 / 데스크톱 1x4 */}
+        <section className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
 
-          {/* 전체 등록 공모전 */}
-          <div className="rounded-xl bg-white p-6 shadow-sm">
-            <p className="text-sm text-slate-500">
+          {/* 등록된 공모전 */}
+          <div className={statCardClass}>
+            <p className={statLabelClass}>
               등록된 공모전
             </p>
 
-            <p className="mt-2 text-2xl font-bold">
+            <p className={statValueClass}>
               {loading ? '-' : contests.length}개
             </p>
           </div>
 
-          {/* NEW: 접수 중 공모전 */}
+          {/* 접수 중 공모전 */}
           <button
             type="button"
             onClick={moveToAcceptingContests}
-            className="group cursor-pointer rounded-xl border border-blue-100 bg-white p-6 text-left shadow-sm transition hover:border-blue-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            aria-label={`접수 중 공모전 ${acceptingCount}개 보기`}
+            className={`${statCardClass} cursor-pointer border-blue-100 text-left transition hover:border-blue-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600`}
           >
-            <p className="text-sm text-slate-500">
-              접수 중 공모전
-            </p>
+            <div className="min-w-0">
+              <p className={statLabelClass}>
+                접수 중 공모전
+              </p>
 
-            <p className="mt-2 text-2xl font-bold text-blue-600">
+              <p className="text-[10px] font-medium leading-4 tracking-tight text-blue-600 sm:mt-1 sm:text-xs">
+                접수 중인 공모전 보기 →
+              </p>
+            </div>
+
+            <p className={`${statValueClass} text-blue-600`}>
               {loading ? '-' : acceptingCount}개
-            </p>
-
-            <p className="mt-3 text-xs font-medium text-blue-600">
-              접수 중 공모전 보기 →
             </p>
           </button>
 
           {/* 14일 이내 마감 */}
-          <div className="rounded-xl bg-white p-6 shadow-sm">
-            <p className="text-sm text-slate-500">
+          <div className={statCardClass}>
+            <p className={statLabelClass}>
               14일 이내 마감
             </p>
 
-            <p className="mt-2 text-2xl font-bold">
+            <p className={statValueClass}>
               {loading ? '-' : urgentCount}개
             </p>
           </div>
 
           {/* 대학생 참여 가능 */}
-          <div className="rounded-xl bg-white p-6 shadow-sm">
-            <p className="text-sm text-slate-500">
+          <div className={statCardClass}>
+            <p className={statLabelClass}>
               대학생 참여 가능
             </p>
 
-            <p className="mt-2 text-2xl font-bold">
+            <p className={statValueClass}>
               {loading ? '-' : studentCount}개
             </p>
           </div>
@@ -343,26 +355,31 @@ function HomePage() {
             </div>
 
             <button
-              type="button" 
-              onClick={() => navigate('/contests?includeClosed=true')}
-              className="font-semibold text-blue-600"
+              type="button"
+              onClick={() =>
+                navigate('/contests?includeClosed=true')
+              }
+              className="shrink-0 font-semibold text-blue-600"
             >
               전체보기 →
             </button>
           </div>
 
+          {/* 로딩 */}
           {loading && (
             <p className="py-10 text-center text-slate-500">
               공모전 정보를 불러오는 중입니다...
             </p>
           )}
 
+          {/* 오류 */}
           {error && (
             <p className="rounded-xl bg-red-50 p-5 text-red-600">
               데이터 조회 오류: {error}
             </p>
           )}
 
+          {/* 공모전 카드 */}
           {!loading && !error && (
             visibleContests.length > 0 ? (
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
