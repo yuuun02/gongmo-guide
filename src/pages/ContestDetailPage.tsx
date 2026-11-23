@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
+
 import { supabase } from '../lib/supabase'
 import type { ContestRecord } from '../lib/contests'
 
@@ -25,6 +26,11 @@ function ContestDetailPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  // NEW: 로딩에 실패한 이미지 URL 저장
+  const [failedImageUrl, setFailedImageUrl] =
+    useState<string | null>(null)
+
+  // Supabase 데이터 조회 및 실시간 갱신
   useEffect(() => {
     if (!validId) return
 
@@ -95,24 +101,44 @@ function ContestDetailPage() {
     }
   }, [contestId, validId])
 
+  // 포스터 URL 검사
   const imageUrl =
     contest?.image_url &&
     /^https?:\/\//i.test(contest.image_url)
       ? contest.image_url
       : null
 
+  // NEW: 이미지 로딩 실패 여부 확인
+  const showImage =
+    imageUrl !== null &&
+    failedImageUrl !== imageUrl
+
+  // 공식 공고 URL 검사
   const officialUrl =
     contest?.official_url &&
     /^https?:\/\//i.test(contest.official_url)
       ? contest.official_url
       : null
 
+  // 상세 정보 목록
   const fields = contest
     ? [
-        { label: '공모전 ID', value: String(contest.id) },
-        { label: '주최 기관', value: display(contest.organizer) },
-        { label: '공모 분야', value: displayArray(contest.tags) },
-        { label: '참가 대상', value: displayArray(contest.target) },
+        {
+          label: '공모전 ID',
+          value: String(contest.id),
+        },
+        {
+          label: '주최 기관',
+          value: display(contest.organizer),
+        },
+        {
+          label: '공모 분야',
+          value: displayArray(contest.tags),
+        },
+        {
+          label: '참가 대상',
+          value: displayArray(contest.target),
+        },
         {
           label: '참가 형태',
           value: display(contest.participation_type),
@@ -121,9 +147,18 @@ function ContestDetailPage() {
           label: '세부 참가 자격',
           value: display(contest.eligibility_details),
         },
-        { label: '참가 지역', value: display(contest.region) },
-        { label: '접수 시작일', value: display(contest.start_date) },
-        { label: '접수 마감일', value: display(contest.deadline) },
+        {
+          label: '참가 지역',
+          value: display(contest.region),
+        },
+        {
+          label: '접수 시작일',
+          value: display(contest.start_date),
+        },
+        {
+          label: '접수 마감일',
+          value: display(contest.deadline),
+        },
         {
           label: '제출물 유형',
           value: displayArray(contest.submission_type),
@@ -132,7 +167,10 @@ function ContestDetailPage() {
           label: '제출 조건',
           value: display(contest.submission_requirements),
         },
-        { label: '시상 내역', value: display(contest.prize) },
+        {
+          label: '시상 내역',
+          value: display(contest.prize),
+        },
         {
           label: '총상금',
           value:
@@ -160,6 +198,7 @@ function ContestDetailPage() {
   return (
     <div className="min-h-screen bg-[#f5f8ff]">
       <main className="mx-auto max-w-[1100px] px-5 py-10">
+
         <Link
           to="/contests"
           className="text-sm font-medium text-blue-600"
@@ -185,21 +224,31 @@ function ContestDetailPage() {
           </p>
         ) : (
           <>
+            {/* 공모전 기본 정보 */}
             <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
               <div className="grid gap-8 md:grid-cols-[300px_1fr]">
 
-                {/* 공모전 포스터 */}
+                {/* NEW: 이미지 오류 처리 */}
                 <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-xl bg-slate-100">
-                  {imageUrl ? (
+                  {showImage ? (
                     <img
                       src={imageUrl}
                       alt={`${contest.title} 포스터`}
+                      onError={() => {
+                        setFailedImageUrl(imageUrl)
+                      }}
                       className="max-h-[500px] w-full object-contain"
                     />
                   ) : (
-                    <p className="text-sm text-slate-400">
-                      등록된 포스터가 없습니다.
-                    </p>
+                    <div className="flex flex-col items-center gap-2 text-slate-400">
+                      <span className="text-4xl">
+                        ▧
+                      </span>
+
+                      <p className="text-sm">
+                        포스터 미등록
+                      </p>
+                    </div>
                   )}
                 </div>
 
@@ -242,7 +291,7 @@ function ContestDetailPage() {
               </div>
             </div>
 
-            {/* 기존 공모전 상세 항목 */}
+            {/* 공모전 상세 항목 */}
             <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
               <h2 className="text-xl font-bold text-slate-900">
                 공모전 상세 정보

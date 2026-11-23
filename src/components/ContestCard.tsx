@@ -1,4 +1,5 @@
 
+import { useState } from 'react'
 import { Link } from 'react-router'
 import type { ContestRecord } from '../lib/contests'
 
@@ -28,6 +29,10 @@ function ContestCard({
   onToggleCompare,
   compareDisabled = false,
 }: ContestCardProps) {
+  // 이미지 로딩 실패 시 해당 URL 기억
+  const [failedImageUrl, setFailedImageUrl] =
+    useState<string | null>(null)
+
   const remaining = getRemainingDays(contest.deadline)
 
   const deadlineText =
@@ -44,6 +49,11 @@ function ContestCard({
     /^https?:\/\//i.test(contest.image_url)
       ? contest.image_url
       : null
+
+  // 이미지 주소가 유효하고 로딩에 실패하지 않은 경우만 표시
+  const showImage =
+    validImageUrl !== null &&
+    failedImageUrl !== validImageUrl
 
   const validOfficialUrl =
     contest.official_url &&
@@ -65,11 +75,14 @@ function ContestCard({
       >
         {/* 공모전 썸네일 */}
         <div className="flex h-52 items-center justify-center overflow-hidden bg-slate-100">
-          {validImageUrl ? (
+          {showImage ? (
             <img
               src={validImageUrl}
               alt={`${contest.title} 포스터`}
               loading="lazy"
+              onError={() => {
+                setFailedImageUrl(validImageUrl)
+              }}
               className="h-full w-full object-contain"
             />
           ) : (
