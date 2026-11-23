@@ -77,15 +77,14 @@ function ContestListPage() {
   const [error, setError] = useState<string | null>(null)
 
   const today = getLocalDate(new Date())
-
-  // 검색어
   const search = searchParams.get('search') ?? ''
 
-  // 기본 필터
   const [tag, setTag] = useState('전체')
   const [target, setTarget] = useState('전체')
-  const [participationType, setParticipationType] = useState('전체')
-  const [submissionType, setSubmissionType] = useState('전체')
+  const [participationType, setParticipationType] =
+    useState('전체')
+  const [submissionType, setSubmissionType] =
+    useState('전체')
 
   const [prizeFilter, setPrizeFilter] =
     useState<PrizeFilter>('all')
@@ -93,7 +92,9 @@ function ContestListPage() {
   const [sortOption, setSortOption] =
     useState<SortOption>('newest')
 
-  // URL 기반 마감 필터
+  // 모바일 추가 필터
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
+
   const deadlineParam = searchParams.get('deadline')
 
   const deadlineFilter: DeadlineFilter =
@@ -103,16 +104,14 @@ function ContestListPage() {
       ? deadlineParam
       : 'all'
 
-  // 마감 공모전 포함 여부
   const includeClosed =
     searchParams.get('includeClosed') === 'true' ||
     deadlineFilter === 'closed'
 
-  // 비교 선택 ID
+  // 비교 선택
   const [selectedIds, setSelectedIds] = useState<number[]>([])
 
-  // NEW: 현재 조건에서 비교 가능한 공모전만 추출
-  // 체크박스가 해제되어 있다면 마감된 공모전은 제외
+  // 현재 비교 가능한 공모전
   const selectedContests = useMemo(() => {
     return selectedIds.flatMap((id) => {
       const contest = contests.find(
@@ -132,15 +131,13 @@ function ContestListPage() {
     })
   }, [selectedIds, contests, includeClosed, today])
 
-  // NEW: 실제로 비교 가능한 ID
   const validSelectedIds = selectedContests.map(
     (contest) => contest.id
   )
 
   const selectedCount = validSelectedIds.length
 
-  // NEW: URL이 변경되거나 DB가 갱신되어도
-  // 마감된 공모전이 비교 목록에 남지 않도록 정리
+  // 마감된 공모전의 비교 선택 정리
   useEffect(() => {
     if (includeClosed) return
 
@@ -150,9 +147,10 @@ function ContestListPage() {
           (item) => item.id === id
         )
 
-        if (!contest) return false
-
-        return !isClosedContest(contest, today)
+        return (
+          contest !== undefined &&
+          !isClosedContest(contest, today)
+        )
       })
 
       return next.length === previous.length
@@ -161,31 +159,28 @@ function ContestListPage() {
     })
   }, [includeClosed, contests, today])
 
-  // 비교 선택 / 해제
   function toggleCompare(id: number) {
     setSelectedIds((previous) => {
-      // 현재 조건에서 유효한 기존 선택만 유지
       const validPrevious = previous.filter((selectedId) => {
         const contest = contests.find(
           (item) => item.id === selectedId
         )
 
-        if (!contest) return false
-
         return (
-          includeClosed ||
-          !isClosedContest(contest, today)
+          contest !== undefined &&
+          (
+            includeClosed ||
+            !isClosedContest(contest, today)
+          )
         )
       })
 
-      // 이미 선택했다면 해제
       if (validPrevious.includes(id)) {
         return validPrevious.filter(
           (selectedId) => selectedId !== id
         )
       }
 
-      // 최대 3개 제한
       if (validPrevious.length >= MAX_COMPARE) {
         return validPrevious
       }
@@ -194,12 +189,9 @@ function ContestListPage() {
         (item) => item.id === id
       )
 
-      if (!contest) return validPrevious
-
-      // 마감된 공모전이 숨겨져 있다면 선택 방지
       if (
-        !includeClosed &&
-        isClosedContest(contest, today)
+        !contest ||
+        (!includeClosed && isClosedContest(contest, today))
       ) {
         return validPrevious
       }
@@ -208,7 +200,6 @@ function ContestListPage() {
     })
   }
 
-  // 비교 페이지 이동
   function goToCompare() {
     if (validSelectedIds.length === 0) return
 
@@ -217,7 +208,6 @@ function ContestListPage() {
     )
   }
 
-  // 검색어 변경
   function handleSearchChange(value: string) {
     const params = new URLSearchParams(searchParams)
 
@@ -233,7 +223,6 @@ function ContestListPage() {
     })
   }
 
-  // 마감 필터 변경
   function handleDeadlineFilterChange(value: string) {
     const params = new URLSearchParams(searchParams)
 
@@ -249,7 +238,6 @@ function ContestListPage() {
     })
   }
 
-  // NEW: 마감된 공모전 포함 체크박스
   function handleIncludeClosedChange(checked: boolean) {
     const params = new URLSearchParams(searchParams)
 
@@ -262,16 +250,16 @@ function ContestListPage() {
         params.delete('deadline')
       }
 
-      // 체크 해제 즉시 마감된 공모전 선택 제거
       setSelectedIds((previous) =>
         previous.filter((id) => {
           const contest = contests.find(
             (item) => item.id === id
           )
 
-          if (!contest) return false
-
-          return !isClosedContest(contest, today)
+          return (
+            contest !== undefined &&
+            !isClosedContest(contest, today)
+          )
         })
       )
     }
@@ -298,7 +286,6 @@ function ContestListPage() {
         setContests(data)
         setError(null)
 
-        // 삭제된 공모전 선택 제거
         setSelectedIds((previous) => {
           const next = previous.filter((id) =>
             data.some((contest) => contest.id === id)
@@ -350,7 +337,7 @@ function ContestListPage() {
     }
   }, [])
 
-  // 필터 선택지
+  // DB 기반 필터 목록
   const tags = useMemo(
     () =>
       makeOptions(
@@ -389,10 +376,9 @@ function ContestListPage() {
     [contests]
   )
 
-  // 검색 및 필터링
+  // 검색 및 필터 적용
   const filteredContests = useMemo(() => {
     const soonDate = new Date()
-
     soonDate.setDate(soonDate.getDate() + 14)
 
     const soon = getLocalDate(soonDate)
@@ -401,7 +387,6 @@ function ContestListPage() {
     const result = contests.filter((contest) => {
       const isClosed = isClosedContest(contest, today)
 
-      // 마감 공모전 기본 제외
       if (!includeClosed && isClosed) {
         return false
       }
@@ -438,7 +423,6 @@ function ContestListPage() {
           submissionType
         )
 
-      // 접수 마감 필터
       let matchesDeadline = true
 
       if (deadlineFilter === 'open') {
@@ -460,7 +444,6 @@ function ContestListPage() {
         matchesDeadline = isClosed
       }
 
-      // 상금 필터
       const amount = contest.prize_amount
       let matchesPrize = true
 
@@ -498,7 +481,6 @@ function ContestListPage() {
       )
     })
 
-    // 정렬
     return result.sort((a, b) => {
       if (sortOption === 'deadline') {
         if (!a.deadline) return b.deadline ? 1 : 0
@@ -539,24 +521,6 @@ function ContestListPage() {
       onChange: setTag,
     },
     {
-      label: '참가 대상',
-      value: target,
-      options: targets,
-      onChange: setTarget,
-    },
-    {
-      label: '참가 형태',
-      value: participationType,
-      options: participationTypes,
-      onChange: setParticipationType,
-    },
-    {
-      label: '제출물 유형',
-      value: submissionType,
-      options: submissionTypes,
-      onChange: setSubmissionType,
-    },
-    {
       label: '접수 마감',
       value: deadlineFilter,
       options: [
@@ -575,15 +539,30 @@ function ContestListPage() {
       onChange: handleDeadlineFilterChange,
     },
     {
+      label: '참가 대상',
+      value: target,
+      options: targets,
+      onChange: setTarget,
+    },
+    {
+      label: '참가 형태',
+      value: participationType,
+      options: participationTypes,
+      onChange: setParticipationType,
+    },
+    {
+      label: '제출물 유형',
+      value: submissionType,
+      options: submissionTypes,
+      onChange: setSubmissionType,
+    },
+    {
       label: '총상금',
       value: prizeFilter,
       options: [
         { value: 'all', label: '전체' },
         { value: 'under500', label: '500만원 미만' },
-        {
-          value: '500to1000',
-          label: '500만~1,000만원 미만',
-        },
+        { value: '500to1000', label: '500만~1,000만원 미만' },
         { value: 'over1000', label: '1,000만원 이상' },
         { value: 'unknown', label: '금액 미정' },
       ],
@@ -603,7 +582,14 @@ function ContestListPage() {
     },
   ]
 
-  // NEW: 필터 초기화
+  const advancedFilterCount = [
+    target !== '전체',
+    participationType !== '전체',
+    submissionType !== '전체',
+    prizeFilter !== 'all',
+    sortOption !== 'newest',
+  ].filter(Boolean).length
+
   function resetFilters() {
     setSearchParams(new URLSearchParams(), {
       replace: true,
@@ -615,17 +601,18 @@ function ContestListPage() {
     setSubmissionType('전체')
     setPrizeFilter('all')
     setSortOption('newest')
+    setShowMoreFilters(false)
 
-    // 초기화 시 마감 공모전 선택 제거
     setSelectedIds((previous) =>
       previous.filter((id) => {
         const contest = contests.find(
           (item) => item.id === id
         )
 
-        if (!contest) return false
-
-        return !isClosedContest(contest, today)
+        return (
+          contest !== undefined &&
+          !isClosedContest(contest, today)
+        )
       })
     )
   }
@@ -634,7 +621,9 @@ function ContestListPage() {
     <div className="min-h-screen bg-[#f5f8ff]">
       <main
         className={`mx-auto max-w-[1180px] px-5 py-10 ${
-          selectedCount > 0 ? 'pb-64' : ''
+          selectedCount > 0
+            ? 'pb-[380px] sm:pb-64'
+            : ''
         }`}
       >
         <Link
@@ -655,7 +644,7 @@ function ContestListPage() {
         </div>
 
         {/* 검색 및 필터 */}
-        <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
           <input
             type="search"
             value={search}
@@ -667,11 +656,19 @@ function ContestListPage() {
             className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
           />
 
-          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {filters.map((filter) => (
+          {/* 기본 필터 + 추가 필터 */}
+          <div
+            id="contest-filters"
+            className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
+          >
+            {filters.map((filter, index) => (
               <label
                 key={filter.label}
-                className="text-sm font-medium text-slate-600"
+                className={`min-w-0 text-xs font-medium text-slate-600 sm:text-sm ${
+                  index >= 2 && !showMoreFilters
+                    ? 'hidden sm:block'
+                    : 'block'
+                }`}
               >
                 {filter.label}
 
@@ -680,7 +677,7 @@ function ContestListPage() {
                   onChange={(event) =>
                     filter.onChange(event.target.value)
                   }
-                  className="mt-2 w-full rounded-lg border border-slate-200 bg-white p-3"
+                  className="mt-2 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-3 text-sm text-slate-800 sm:px-3"
                 >
                   {filter.options.map((option) => (
                     <option
@@ -695,9 +692,34 @@ function ContestListPage() {
             ))}
           </div>
 
-          {/* 마감 공모전 포함 체크박스 */}
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-5">
-            <label className="flex cursor-pointer items-center gap-3 text-sm font-medium text-slate-700">
+          {/* 모바일 추가 필터 버튼 */}
+          <button
+            type="button"
+            aria-expanded={showMoreFilters}
+            aria-controls="contest-filters"
+            onClick={() =>
+              setShowMoreFilters((previous) => !previous)
+            }
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-700 sm:hidden"
+          >
+            {showMoreFilters
+              ? '추가 필터 접기'
+              : '추가 필터 보기'}
+
+            {advancedFilterCount > 0 && (
+              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-600">
+                {advancedFilterCount}개 적용
+              </span>
+            )}
+
+            <span aria-hidden="true">
+              {showMoreFilters ? '⌃' : '⌄'}
+            </span>
+          </button>
+
+          {/* 마감 포함 및 필터 초기화 */}
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 sm:text-sm">
               <input
                 type="checkbox"
                 checked={includeClosed}
@@ -706,7 +728,7 @@ function ContestListPage() {
                     event.target.checked
                   )
                 }
-                className="h-4 w-4 cursor-pointer accent-blue-600"
+                className="h-4 w-4 shrink-0 cursor-pointer accent-blue-600"
               />
 
               마감된 공모전도 포함하기
@@ -715,7 +737,7 @@ function ContestListPage() {
             <button
               type="button"
               onClick={resetFilters}
-              className="cursor-pointer rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50"
+              className="shrink-0 cursor-pointer rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 sm:px-4 sm:text-sm"
             >
               필터 초기화
             </button>
@@ -758,15 +780,13 @@ function ContestListPage() {
                     onToggleCompare={toggleCompare}
                     compareDisabled={
                       selectedCount >= MAX_COMPARE &&
-                      !validSelectedIds.includes(
-                        contest.id
-                      )
+                      !validSelectedIds.includes(contest.id)
                     }
                   />
                 ))}
               </div>
             ) : (
-              <div className="mt-6 rounded-xl bg-white p-12 text-center">
+              <div className="mt-6 rounded-xl bg-white p-10 text-center">
                 <p className="font-semibold text-slate-800">
                   검색 결과가 없습니다.
                 </p>
@@ -780,18 +800,19 @@ function ContestListPage() {
         </section>
       </main>
 
-      {/* 비교 선택 패널 */}
+      {/* 비교 선택 패널: 모바일 제목 전체 표시 */}
       {selectedCount > 0 && (
-        <aside className="fixed inset-x-0 bottom-0 z-50 border-t border-blue-200 bg-white p-4 shadow-[0_-4px_20px_rgba(0,0,0,0.08)]">
+        <aside className="fixed inset-x-0 bottom-0 z-50 border-t border-blue-200 bg-white p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(0,0,0,0.08)] sm:p-4">
           <div className="mx-auto max-w-[1180px]">
 
+            {/* 상단 정보 */}
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="font-bold text-slate-900">
                   비교할 공모전
                 </p>
 
-                <p className="text-sm text-slate-500">
+                <p className="mt-1 text-xs text-slate-500 sm:text-sm">
                   {selectedCount} / {MAX_COMPARE}개 선택
                 </p>
               </div>
@@ -799,27 +820,30 @@ function ContestListPage() {
               <button
                 type="button"
                 onClick={() => setSelectedIds([])}
-                className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600"
+                className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 sm:text-sm"
               >
                 선택 초기화
               </button>
             </div>
 
-            <div className="mt-3 flex max-h-24 flex-wrap gap-2 overflow-y-auto">
+            {/* 선택한 공모전 제목:
+                모바일에서는 한 줄에 하나씩 표시,
+                긴 제목은 자동 줄바꿈 */}
+            <div className="mt-3 grid max-h-[40dvh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:flex sm:flex-wrap">
               {selectedContests.map((contest) => (
                 <div
                   key={contest.id}
-                  className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700"
+                  className="flex min-w-0 items-start justify-between gap-2 rounded-lg bg-blue-50 px-3 py-2 text-blue-700"
                 >
-                  <span>{contest.title}</span>
+                  <span className="min-w-0 flex-1 break-words text-xs leading-5 sm:text-sm">
+                    {contest.title}
+                  </span>
 
                   <button
                     type="button"
-                    onClick={() =>
-                      toggleCompare(contest.id)
-                    }
+                    onClick={() => toggleCompare(contest.id)}
                     aria-label={`${contest.title} 선택 해제`}
-                    className="font-bold"
+                    className="shrink-0 px-1 text-base font-bold leading-5"
                   >
                     ×
                   </button>
@@ -827,10 +851,11 @@ function ContestListPage() {
               ))}
             </div>
 
+            {/* 비교하기 버튼 */}
             <button
               type="button"
               onClick={goToCompare}
-              className="mt-4 w-full cursor-pointer rounded-xl bg-blue-600 px-5 py-3 font-bold text-white hover:bg-blue-700"
+              className="mt-3 w-full cursor-pointer rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white hover:bg-blue-700 sm:mt-4 sm:text-base"
             >
               선택한 공모전 비교하기 ({selectedCount}개) →
             </button>
