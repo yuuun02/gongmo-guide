@@ -8,13 +8,18 @@ type HeaderProps = {
 function Header({ onFindContests }: HeaderProps) {
   return (
     <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex h-[76px] max-w-[1180px] items-center justify-between px-5">
-        <Link to="/" className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-xl font-bold text-white">
+      <div className="mx-auto flex h-[76px] max-w-[1180px] items-center justify-between gap-3 px-4 sm:px-5">
+
+        {/* 로고 */}
+        <Link
+          to="/"
+          className="flex shrink-0 items-center gap-2"
+        >
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-xl font-bold text-white">
             C
           </div>
 
-          <span className="text-xl font-extrabold tracking-tight text-[#111b45]">
+          <span className="text-base font-extrabold tracking-tight text-[#111b45] sm:text-xl">
             ContestFit
           </span>
         </Link>
@@ -44,11 +49,18 @@ function Header({ onFindContests }: HeaderProps) {
           </Link>
         </nav>
 
-        <div className="flex items-center gap-3">
-          {/* 모바일 메뉴 */}
+        {/* 모바일 메뉴 */}
+        <nav className="flex shrink-0 items-center gap-2 md:hidden">
+          <Link
+            to="/analytics"
+            className="text-xs font-semibold text-slate-600 hover:text-blue-600 sm:text-sm"
+          >
+            분석
+          </Link>
+
           <Link
             to="/about"
-            className="text-sm font-semibold text-slate-600 md:hidden"
+            className="text-xs font-semibold text-slate-600 hover:text-blue-600 sm:text-sm"
           >
             소개
           </Link>
@@ -66,12 +78,15 @@ function Header({ onFindContests }: HeaderProps) {
               fill="none"
               stroke="currentColor"
               strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
             >
               <circle cx="11" cy="11" r="7" />
               <path d="m16 16 5 5" />
             </svg>
           </button>
-        </div>
+        </nav>
       </div>
     </header>
   )
