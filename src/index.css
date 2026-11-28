@@ -1,21 +1,51 @@
+
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 :root {
-  font-family: 'Pretendard', 'Noto Sans KR', Arial, sans-serif;
+  font-family: 'IBM Plex Sans KR', sans-serif;
+  color: #1b1f1d;
+  background: #f5f6f3;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
   min-width: 320px;
-  min-height: 100vh;
-  background-color: #f8fafc;
-  color: #0f172a;
+  background: #f5f6f3;
 }
 
-#root {
-  min-height: 100vh;
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid #f2b705;
+  outline-offset: 2px;
+}
+
+.word-keep {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.font-mono-brand {
+  font-family: 'IBM Plex Mono', monospace;
 }

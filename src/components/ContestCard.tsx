@@ -8,6 +8,7 @@ type ContestCardProps = {
   selected?: boolean
   onToggleCompare?: (id: number) => void
   compareDisabled?: boolean
+  recommendationReason?: string
 }
 
 function getRemainingDays(deadline: string | null) {
@@ -16,11 +17,23 @@ function getRemainingDays(deadline: string | null) {
   const today = new Date()
   today.setHours(0, 0, 0, 0)
 
-  const endDate = new Date(`${deadline}T00:00:00`)
+  const end = new Date(`${deadline}T00:00:00`)
 
   return Math.ceil(
-    (endDate.getTime() - today.getTime()) / 86400000
+    (end.getTime() - today.getTime()) / 86400000
   )
+}
+
+function getCoverColor(tags: string[] | null) {
+  if (tags?.includes('건축·공간')) {
+    return '#E4EDE7'
+  }
+
+  if (tags?.includes('데이터·분석')) {
+    return '#FBEFC4'
+  }
+
+  return '#F1F5F2'
 }
 
 function ContestCard({
@@ -28,8 +41,8 @@ function ContestCard({
   selected = false,
   onToggleCompare,
   compareDisabled = false,
+  recommendationReason,
 }: ContestCardProps) {
-  // 이미지 로딩 실패 시 해당 URL 기억
   const [failedImageUrl, setFailedImageUrl] =
     useState<string | null>(null)
 
@@ -44,155 +57,173 @@ function ContestCard({
           ? 'D-DAY'
           : `D-${remaining}`
 
-  const validImageUrl =
+  const badgeColor =
+    remaining === null || remaining < 0
+      ? 'bg-[#E8EBE8] text-[#565E59]'
+      : remaining <= 3
+        ? 'bg-[#F2B705] text-[#1B1F1D]'
+        : 'bg-[#FDF3D0] text-[#1B1F1D]'
+
+  const imageUrl =
     contest.image_url &&
     /^https?:\/\//i.test(contest.image_url)
       ? contest.image_url
       : null
 
-  // 이미지 주소가 유효하고 로딩에 실패하지 않은 경우만 표시
   const showImage =
-    validImageUrl !== null &&
-    failedImageUrl !== validImageUrl
+    imageUrl !== null &&
+    failedImageUrl !== imageUrl
 
-  const validOfficialUrl =
+  const officialUrl =
     contest.official_url &&
     /^https?:\/\//i.test(contest.official_url)
       ? contest.official_url
       : null
 
+  const coverColor = getCoverColor(contest.tags)
+  const mainTag = contest.tags?.[0] || '공모전'
+
   return (
     <article
-      className={`flex flex-col overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:shadow-lg ${
+      className={`flex h-full min-w-0 flex-col overflow-hidden rounded-lg border bg-white transition-colors duration-150 hover:border-[#1F4D3A] ${
         selected
-          ? 'border-blue-500 ring-2 ring-blue-100'
-          : 'border-slate-200'
+          ? 'border-[#1F4D3A]'
+          : 'border-[#D8DDD9]'
       }`}
     >
       <Link
         to={`/contests/${contest.id}`}
         className="flex flex-1 flex-col"
       >
-        {/* 공모전 썸네일 */}
-        <div className="flex h-52 items-center justify-center overflow-hidden bg-slate-100">
+        {/* 표지 */}
+        <div
+          className="relative flex h-36 flex-col justify-between overflow-hidden p-4"
+          style={{ backgroundColor: coverColor }}
+        >
           {showImage ? (
             <img
-              src={validImageUrl}
+              src={imageUrl}
               alt={`${contest.title} 포스터`}
               loading="lazy"
-              onError={() => {
-                setFailedImageUrl(validImageUrl)
-              }}
-              className="h-full w-full object-contain"
+              onError={() => setFailedImageUrl(imageUrl)}
+              className="absolute inset-0 h-full w-full object-contain"
             />
           ) : (
-            <div className="flex flex-col items-center gap-2 text-slate-400">
-              <span className="text-4xl">▧</span>
-              <span className="text-sm">
-                포스터 미등록
+            <>
+              <span className="relative z-10 font-mono-brand text-[11px] font-semibold text-[#565E59]">
+                {mainTag}
               </span>
-            </div>
+
+              <svg
+                className="absolute -bottom-10 -right-5 h-40 w-40"
+                viewBox="0 0 160 160"
+                fill="none"
+                aria-hidden="true"
+              >
+                {[10, 25, 40, 55, 70].map((offset) => (
+                  <path
+                    key={offset}
+                    d={`M${offset} 160 C${offset - 35} 115 ${offset + 75} 95 ${offset + 30} 0`}
+                    stroke="#1F4D3A"
+                    strokeOpacity="0.17"
+                    strokeWidth="1.5"
+                  />
+                ))}
+              </svg>
+
+              <p className="relative z-10 line-clamp-2 max-w-[85%] text-lg font-bold leading-snug text-[#1B1F1D] word-keep">
+                {contest.title}
+              </p>
+            </>
           )}
         </div>
 
         {/* 공모전 정보 */}
-        <div className="flex flex-1 flex-col p-6">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-slate-500">
-              {contest.organizer || '주최 기관 미정'}
+        <div className="flex flex-1 flex-col p-[18px]">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span
+              className={`rounded px-2 py-1 font-mono-brand text-xs font-semibold ${badgeColor}`}
+            >
+              {deadlineText}
             </span>
 
-            <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-600">
-              {deadlineText}
+            <span className="text-xs text-[#565E59]">
+              {contest.deadline
+                ? `${contest.deadline} 마감`
+                : '마감일 미정'}
             </span>
           </div>
 
-          <h3 className="mb-3 text-lg font-bold text-slate-900 hover:text-blue-600">
+          <h3 className="line-clamp-2 text-[17px] font-bold leading-snug text-[#1B1F1D] word-keep">
             {contest.title}
           </h3>
 
-          <p className="mb-4 text-sm text-slate-500">
-            {contest.description || '공모전 설명이 없습니다.'}
+          <p className="mt-2 text-[13px] text-[#565E59]">
+            {contest.organizer || '주최 기관 미정'}
           </p>
 
-          <div className="mb-4 flex flex-wrap gap-2">
-            {(contest.tags ?? []).map((tag) => (
+          <p className="mt-4 text-sm font-semibold text-[#1F4D3A]">
+            {contest.prize || '시상 내역 미정'}
+          </p>
+
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {(contest.target ?? []).slice(0, 2).map((item) => (
               <span
-                key={tag}
-                className="rounded-md bg-blue-50 px-2 py-1 text-xs text-blue-600"
+                key={item}
+                className="rounded bg-[#F1F5F2] px-2 py-1 text-xs text-[#565E59]"
               >
-                {tag}
+                {item}
               </span>
             ))}
+
+            {contest.participation_type && (
+              <span className="rounded bg-[#F1F5F2] px-2 py-1 text-xs text-[#565E59]">
+                {contest.participation_type}
+              </span>
+            )}
           </div>
 
-          <div className="mt-auto space-y-2 border-t border-slate-100 pt-4 text-sm">
-            <p>
-              <span className="text-slate-500">
-                참가 대상:{' '}
-              </span>
-              {contest.target?.join(', ') || '미정'}
-            </p>
-
-            <p>
-              <span className="text-slate-500">
-                참가 형태:{' '}
-              </span>
-              {contest.participation_type || '미정'}
-            </p>
-
-            <p>
-              <span className="text-slate-500">
-                접수 마감:{' '}
-              </span>
-              {contest.deadline || '미정'}
-            </p>
-
-            <p>
-              <span className="text-slate-500">
-                시상 내역:{' '}
-              </span>
-              {contest.prize || '미정'}
-            </p>
-          </div>
-
-          <p className="mt-5 text-right text-sm font-semibold text-blue-600">
+          <p className="mt-auto pt-4 text-right text-[13px] font-semibold text-[#1F4D3A]">
             상세 정보 보기 →
           </p>
         </div>
       </Link>
 
-      {/* 비교 및 공식 공고 버튼 */}
-      <div className="space-y-3 px-6 pb-6">
-        {onToggleCompare && (
+      {recommendationReason && (
+        <div className="border-t border-[#D8DDD9] bg-[#F1F5F2] px-[18px] py-3 text-xs leading-5 text-[#1F4D3A]">
+          <span className="mr-2 font-bold">선택 조건 일치</span>
+          {recommendationReason}
+        </div>
+      )}
+
+      {onToggleCompare && (
+        <div className="border-t border-[#D8DDD9] p-3">
           <button
             type="button"
             onClick={() => onToggleCompare(contest.id)}
             disabled={compareDisabled && !selected}
             aria-pressed={selected}
-            className={`w-full rounded-lg border px-4 py-3 text-sm font-bold transition ${
+            className={`w-full rounded-md border px-4 py-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
               selected
-                ? 'border-blue-600 bg-blue-600 text-white'
-                : 'border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100'
-            } disabled:cursor-not-allowed disabled:opacity-40`}
+                ? 'border-[#1F4D3A] bg-[#1F4D3A] text-white'
+                : 'border-[#BCC4BF] bg-white text-[#1F4D3A] hover:bg-[#F1F5F2]'
+            }`}
           >
-            {selected
-              ? '✓ 비교 선택됨 (해제)'
-              : '+ 비교에 추가'}
+            {selected ? '비교 선택됨 (해제)' : '+ 비교에 추가'}
           </button>
-        )}
+        </div>
+      )}
 
-        {validOfficialUrl && (
-          <a
-            href={validOfficialUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="block rounded-lg bg-slate-800 px-4 py-3 text-center text-sm font-bold text-white hover:bg-slate-900"
-          >
-            공식 공고 확인하기
-          </a>
-        )}
-      </div>
+      {officialUrl && (
+        <a
+          href={officialUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="border-t border-[#D8DDD9] px-4 py-3 text-center text-xs font-semibold text-[#1F4D3A] hover:bg-[#F1F5F2]"
+        >
+          공식 공고 확인하기 ↗
+        </a>
+      )}
     </article>
   )
 }

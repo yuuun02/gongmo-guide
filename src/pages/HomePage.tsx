@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import Header from '../components/Header'
 import ContestCard from '../components/ContestCard'
@@ -10,7 +10,20 @@ import {
   type ContestRecord,
 } from '../lib/contests'
 
-import '../App.css'
+type Participation = 'all' | 'solo' | 'team'
+type SortMode = 'deadline' | 'newest'
+
+const majorOptions = [
+  { value: '', label: '전공 무관' },
+  { value: 'IT·AI', label: '컴퓨터·소프트웨어' },
+  { value: '디자인', label: '디자인' },
+  { value: '영상·콘텐츠', label: '영상·미디어' },
+  { value: '건축·공간', label: '건축·공간' },
+  { value: '데이터·분석', label: '데이터·통계' },
+  { value: '마케팅·광고', label: '광고·마케팅' },
+  { value: '과학·공학', label: '과학·공학' },
+  { value: '문화·예술', label: '문화·예술' },
+]
 
 function getLocalDate(date: Date) {
   const year = date.getFullYear()
@@ -20,19 +33,64 @@ function getLocalDate(date: Date) {
   return `${year}-${month}-${day}`
 }
 
+function getRemainingDays(deadline: string | null) {
+  if (!deadline) return null
+
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+
+  const end = new Date(`${deadline}T00:00:00`)
+
+  return Math.ceil(
+    (end.getTime() - today.getTime()) / 86400000
+  )
+}
+
+function matchesParticipation(
+  value: string | null,
+  preference: Participation
+) {
+  if (preference === 'all') return true
+  if (!value) return false
+
+  const normalized = value.replace(/\s/g, '')
+
+  if (
+    normalized.includes('모두') ||
+    normalized.includes('상관없음') ||
+    (normalized.includes('개인') &&
+      normalized.includes('팀'))
+  ) {
+    return true
+  }
+
+  return preference === 'solo'
+    ? normalized.includes('개인')
+    : normalized.includes('팀')
+}
+
 function HomePage() {
   const navigate = useNavigate()
 
   const [contests, setContests] = useState<ContestRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [realtimeStatus, setRealtimeStatus] = useState('연결 중')
 
-  const [search, setSearch] = useState('')
+  // 맞춤 탐색 조건
+  const [major, setMajor] = useState('')
+  const [interests, setInterests] = useState<string[]>([])
+  const [participation, setParticipation] =
+    useState<Participation>('all')
+
+  const [recommendApplied, setRecommendApplied] =
+    useState(false)
+
   const [category, setCategory] = useState('전체')
-  const [realtimeStatus, setRealtimeStatus] =
-    useState('연결 중')
+  const [sortMode, setSortMode] =
+    useState<SortMode>('deadline')
 
-  // Supabase 데이터 조회 및 실시간 구독
+  // 기존 Supabase 실시간 조회 유지
   useEffect(() => {
     let active = true
     let requestId = 0
@@ -53,7 +111,7 @@ function HomePage() {
         setError(
           err instanceof Error
             ? err.message
-            : '데이터 조회에 실패했습니다.'
+            : '공모전 정보를 불러오지 못했습니다.'
         )
       } finally {
         if (active && currentRequest === requestId) {
@@ -100,25 +158,14 @@ function HomePage() {
 
   const today = getLocalDate(new Date())
 
-  // 마감되지 않은 공모전
+  // 마감일이 지난 공모전 제외
   const activeContests = contests.filter(
     (contest) =>
-      contest.deadline === null ||
+      !contest.deadline ||
       contest.deadline >= today
   )
 
-  // 접수 중인 공모전
-  const acceptingContests = contests.filter(
-    (contest) =>
-      contest.start_date !== null &&
-      contest.deadline !== null &&
-      contest.start_date <= today &&
-      contest.deadline >= today
-  )
-
-  const acceptingCount = acceptingContests.length
-
-  // 카테고리 생성
+  // 실제 DB에 등록된 태그
   const categories = [
     '전체',
     ...Array.from(
@@ -130,274 +177,563 @@ function HomePage() {
     ).sort((a, b) => a.localeCompare(b, 'ko')),
   ]
 
-  // 검색 및 카테고리 필터
-  const filteredContests = activeContests.filter((contest) => {
-    const keyword = search.toLowerCase().trim()
+  function toggleInterest(tag: string) {
+    setInterests((previous) =>
+      previous.includes(tag)
+        ? previous.filter((item) => item !== tag)
+        : [...previous, tag]
+    )
 
-    const searchableText = [
-      contest.title,
-      contest.description,
-      contest.organizer,
-      ...(contest.tags ?? []),
-      ...(contest.target ?? []),
+    setRecommendApplied(false)
+  }
+
+  // 맞춤 탐색: 실제 태그와 참가 형태 기준
+  const recommendedContests = activeContests.filter(
+    (contest) => {
+      if (!recommendApplied) return true
+
+      const tags = contest.tags ?? []
+
+      const matchesMajor =
+        major === '' || tags.includes(major)
+
+      const matchesInterest =
+        interests.length === 0 ||
+        interests.some((tag) => tags.includes(tag))
+
+      return (
+        matchesMajor &&
+        matchesInterest &&
+        matchesParticipation(
+          contest.participation_type,
+          participation
+        )
+      )
+    }
+  )
+
+  const filteredContests = recommendedContests
+    .filter(
+      (contest) =>
+        category === '전체' ||
+        (contest.tags ?? []).includes(category)
+    )
+    .sort((a, b) => {
+      if (sortMode === 'newest') {
+        return b.id - a.id
+      }
+
+      if (!a.deadline) return b.deadline ? 1 : b.id - a.id
+      if (!b.deadline) return -1
+
+      return (
+        a.deadline.localeCompare(b.deadline) ||
+        b.id - a.id
+      )
+    })
+
+  // 처음에는 6개까지만 표시
+  const visibleContests = filteredContests.slice(0, 6)
+
+  // 앞으로 14일 이내 마감되는 공모전
+  const soonDate = new Date()
+  soonDate.setDate(soonDate.getDate() + 14)
+
+  const soonDateString = getLocalDate(soonDate)
+
+  const upcomingContests = activeContests
+    .filter(
+      (contest) =>
+        contest.deadline !== null &&
+        contest.deadline >= today &&
+        contest.deadline <= soonDateString
+    )
+    .sort((a, b) =>
+      (a.deadline ?? '').localeCompare(b.deadline ?? '')
+    )
+    .slice(0, 4)
+
+  function handleRecommend(event: React.FormEvent) {
+    event.preventDefault()
+
+    if (interests.length === 0) return
+
+    setRecommendApplied(true)
+    setCategory('전체')
+
+    document
+      .getElementById('recommended-contests')
+      ?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      })
+  }
+
+  function clearRecommendation() {
+    setMajor('')
+    setInterests([])
+    setParticipation('all')
+    setRecommendApplied(false)
+    setCategory('전체')
+  }
+
+  const recommendationSummary = [
+    major
+      ? majorOptions.find((item) => item.value === major)
+          ?.label
+      : null,
+    interests.join(', '),
+    participation === 'solo'
+      ? '개인 참가'
+      : participation === 'team'
+        ? '팀 참가'
+        : '참가 방식 무관',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  function getRecommendationReason(contest: ContestRecord) {
+    if (!recommendApplied) return undefined
+
+    const matchedTags = interests.filter((tag) =>
+      (contest.tags ?? []).includes(tag)
+    )
+
+    return [
+      matchedTags.length > 0
+        ? `${matchedTags.join(', ')} 관심 분야`
+        : null,
+      participation === 'solo'
+        ? '개인 참가 조건'
+        : participation === 'team'
+          ? '팀 참가 조건'
+          : null,
     ]
       .filter(Boolean)
-      .join(' ')
-      .toLowerCase()
-
-    const matchesSearch = searchableText.includes(keyword)
-
-    const matchesCategory =
-      category === '전체' ||
-      (contest.tags ?? []).includes(category)
-
-    return matchesSearch && matchesCategory
-  })
-
-  // 기본 3개 표시
-  const visibleContests =
-    search || category !== '전체'
-      ? filteredContests
-      : filteredContests.slice(0, 3)
-
-  // 14일 이내 마감 공모전
-  const after14Days = new Date()
-  after14Days.setDate(after14Days.getDate() + 14)
-
-  const soonDate = getLocalDate(after14Days)
-
-  const urgentCount = activeContests.filter(
-    (contest) =>
-      contest.deadline !== null &&
-      contest.deadline >= today &&
-      contest.deadline <= soonDate
-  ).length
-
-  // 대학생 참여 가능 공모전
-  const studentCount = activeContests.filter(
-    (contest) =>
-      (contest.target ?? []).includes('대학생')
-  ).length
-
-  const moveToContests = () => {
-    navigate('/contests')
+      .join(' · ')
   }
-
-  const moveToAcceptingContests = () => {
-    navigate('/contests?deadline=open')
-  }
-
-  const handleSearch = () => {
-    const keyword = search.trim()
-
-    if (keyword) {
-      navigate(
-        `/contests?search=${encodeURIComponent(keyword)}`
-      )
-    } else {
-      navigate('/contests')
-    }
-  }
-
-  // 통계 카드 공통 스타일
-  // 모바일 높이 100px / 데스크톱 높이 140px
-  const statCardClass =
-    'flex h-[100px] min-w-0 flex-col justify-between rounded-xl border border-transparent bg-white p-3 shadow-sm sm:h-[140px] sm:p-6'
-
-  const statLabelClass =
-    'text-xs leading-5 text-slate-500 sm:text-sm'
-
-  const statValueClass =
-    'text-xl font-bold leading-none text-slate-900 sm:text-2xl'
 
   return (
-    <div className="min-h-screen bg-[#f5f8ff]">
-      <Header onFindContests={moveToContests} />
+    <div className="min-h-screen bg-[#F5F6F3] text-[#1B1F1D]">
+      <Header
+        onFindContests={() => navigate('/contests')}
+      />
 
-      <main className="mx-auto max-w-[1180px] px-5 pb-20">
+      <main>
+        {/* HERO + 맞춤 탐색 폼 */}
+        <section className="mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-10 px-4 py-12 sm:px-8 lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-16 lg:py-14">
+          <div>
+            <p className="mb-5 text-xs font-semibold tracking-[0.18em] text-[#1F4D3A]">
+              YOUR CONTEST GUIDE
+            </p>
 
-        {/* 메인 소개 */}
-        <section className="mt-8 rounded-2xl bg-blue-50 p-10">
-          <h1 className="text-3xl font-extrabold text-slate-900">
-            나에게 맞는 공모전,
-            <br />
-            <span className="text-blue-600">
-              찾는 것부터 준비까지.
-            </span>
-          </h1>
+            <h1 className="word-keep text-[28px] font-bold leading-[1.4] tracking-[-0.03em] sm:text-4xl lg:text-[40px]">
+              전공이랑 관심 분야만
+              <br />
+              알려주세요.
+              <br />
+              <span className="relative inline-block">
+                <span className="relative z-10">
+                  지금 낼 수 있는
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-1 left-0 right-0 h-[10px] bg-[#F7D774] sm:h-[13px]"
+                />
+              </span>
+              {' '}공모전을
+              <br />
+              함께 찾아드릴게요.
+            </h1>
 
-          <p className="mt-4 text-sm text-slate-600">
-            여러 사이트에 흩어진 공모전 정보를
-            한곳에서 찾아보세요.
-          </p>
+            <p className="word-keep mt-6 max-w-[530px] text-[15px] leading-8 text-[#565E59] sm:text-[17px]">
+              흩어진 공모전 정보를 한곳에서 살펴보고,
+              관심 분야와 참가 방식에 맞는 공모전을
+              골라보세요.
+            </p>
 
-          {/* 검색창 */}
+            <Link
+              to="/contests"
+              className="mt-7 inline-block text-sm font-semibold text-[#1F4D3A] underline decoration-[#1F4D3A] underline-offset-4"
+            >
+              조건 없이 전체 공모전 보기 →
+            </Link>
+          </div>
+
+          {/* 추천 폼 */}
           <form
-            onSubmit={(event) => {
-              event.preventDefault()
-              handleSearch()
-            }}
-            className="mt-8 flex max-w-2xl gap-2"
+            onSubmit={handleRecommend}
+            className="rounded-lg border border-[#D8DDD9] bg-white p-5 sm:p-7"
           >
-            <input
-              type="text"
-              placeholder="공모전 제목, 분야, 주최 기관 검색"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none focus:border-blue-500"
-            />
+            <h2 className="text-xl font-bold tracking-[-0.02em]">
+              3가지만 고르면 찾아드려요
+            </h2>
+
+            <p className="mt-2 text-[13px] leading-6 text-[#565E59]">
+              현재 등록된 공모전의 분야 태그와 참가 형태를
+              기준으로 찾습니다.
+            </p>
+
+            {/* 전공 */}
+            <div className="mt-7">
+              <label
+                htmlFor="major"
+                className="mb-3 block text-sm font-semibold"
+              >
+                <span className="mr-2 font-mono-brand text-[#1F4D3A]">
+                  01.
+                </span>
+                전공 계열
+              </label>
+
+              <select
+                id="major"
+                value={major}
+                onChange={(event) => {
+                  setMajor(event.target.value)
+                  setRecommendApplied(false)
+                }}
+                className="h-11 w-full rounded-md border border-[#BCC4BF] bg-white px-3 text-sm text-[#1B1F1D]"
+              >
+                {majorOptions.map((option) => (
+                  <option
+                    key={option.label}
+                    value={option.value}
+                  >
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* 관심 분야 */}
+            <fieldset className="mt-7">
+              <legend className="text-sm font-semibold">
+                <span className="mr-2 font-mono-brand text-[#1F4D3A]">
+                  02.
+                </span>
+                관심 분야
+                <span className="ml-2 text-xs font-normal text-[#565E59]">
+                  복수 선택 가능
+                </span>
+              </legend>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {categories
+                  .filter((item) => item !== '전체')
+                  .map((tag) => {
+                    const selected = interests.includes(tag)
+
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => toggleInterest(tag)}
+                        className={`min-h-10 rounded-md border px-3 py-2 text-[13px] font-semibold transition-colors ${
+                          selected
+                            ? 'border-[#1F4D3A] bg-[#1F4D3A] text-white'
+                            : 'border-[#BCC4BF] bg-white text-[#1B1F1D] hover:border-[#1F4D3A]'
+                        }`}
+                      >
+                        {selected ? '✓ ' : ''}
+                        {tag}
+                      </button>
+                    )
+                  })}
+              </div>
+
+              {categories.length <= 1 && (
+                <p className="mt-3 text-xs text-[#565E59]">
+                  공모전 데이터에 분야가 등록되면
+                  선택할 수 있습니다.
+                </p>
+              )}
+            </fieldset>
+
+            {/* 참가 형태 */}
+            <fieldset className="mt-7">
+              <legend className="text-sm font-semibold">
+                <span className="mr-2 font-mono-brand text-[#1F4D3A]">
+                  03.
+                </span>
+                참가 방식
+              </legend>
+
+              <div className="mt-3 grid grid-cols-3 overflow-hidden rounded-md border border-[#BCC4BF]">
+                {[
+                  { value: 'solo', label: '개인' },
+                  { value: 'team', label: '팀' },
+                  { value: 'all', label: '상관없음' },
+                ].map((option, index) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={
+                      participation === option.value
+                    }
+                    onClick={() => {
+                      setParticipation(
+                        option.value as Participation
+                      )
+                      setRecommendApplied(false)
+                    }}
+                    className={`h-11 text-sm font-semibold ${
+                      index > 0
+                        ? 'border-l border-[#BCC4BF]'
+                        : ''
+                    } ${
+                      participation === option.value
+                        ? 'bg-[#1F4D3A] text-white'
+                        : 'bg-white text-[#565E59]'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
 
             <button
               type="submit"
-              className="rounded-xl bg-blue-600 px-6 py-3 font-bold text-white"
+              disabled={interests.length === 0}
+              className="mt-8 h-[52px] w-full rounded-md bg-[#1F4D3A] text-base font-semibold text-white transition-colors hover:bg-[#173B2C] disabled:cursor-not-allowed disabled:bg-[#D8DDD9] disabled:text-[#565E59]"
             >
-              검색
+              선택한 조건으로 공모전 찾기 →
             </button>
-          </form>
 
-          {/* 분야 필터 */}
-          <div className="mt-5 flex flex-wrap gap-2">
+            {interests.length === 0 && (
+              <p className="mt-3 text-center text-xs text-[#565E59]">
+                관심 분야를 1개 이상 골라 주세요.
+              </p>
+            )}
+          </form>
+        </section>
+
+        {/* 마감 임박 공모전 */}
+        <section className="border-y border-[#D8DDD9] bg-white">
+          <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[22px] font-bold tracking-[-0.02em]">
+                  곧 마감되는 공모전
+                </h2>
+
+                <p className="mt-1 text-xs text-[#565E59]">
+                  앞으로 14일 이내 마감 예정
+                </p>
+              </div>
+
+              <Link
+                to="/contests?deadline=soon"
+                className="text-sm font-semibold text-[#1F4D3A]"
+              >
+                마감 임박 전체 보기 →
+              </Link>
+            </div>
+
+            {upcomingContests.length > 0 ? (
+              <div className="mt-5 grid gap-2 lg:grid-cols-2">
+                {upcomingContests.map((contest) => {
+                  const remaining = getRemainingDays(
+                    contest.deadline
+                  )
+
+                  return (
+                    <Link
+                      key={contest.id}
+                      to={`/contests/${contest.id}`}
+                      className="flex min-w-0 items-center gap-3 rounded-lg border border-[#D8DDD9] bg-[#F5F6F3] px-4 py-3 transition-colors hover:border-[#1F4D3A]"
+                    >
+                      <span
+                        className={`shrink-0 rounded px-2 py-2 font-mono-brand text-xs font-semibold ${
+                          remaining !== null &&
+                          remaining <= 3
+                            ? 'bg-[#F2B705]'
+                            : 'bg-[#FDF3D0]'
+                        }`}
+                      >
+                        {remaining === 0
+                          ? 'D-DAY'
+                          : `D-${remaining}`}
+                      </span>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">
+                          {contest.title}
+                        </p>
+
+                        <p className="mt-1 truncate text-xs text-[#565E59]">
+                          {contest.organizer || '주최 기관 미정'}
+                          {' · '}
+                          {contest.deadline} 마감
+                        </p>
+                      </div>
+
+                      <span className="shrink-0 text-[#1F4D3A]">
+                        →
+                      </span>
+                    </Link>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className="mt-5 rounded-lg border border-[#D8DDD9] bg-[#F5F6F3] px-4 py-5 text-sm text-[#565E59]">
+                현재 등록된 공모전 중 14일 이내
+                마감 예정인 공모전이 없습니다.
+              </p>
+            )}
+          </div>
+        </section>
+
+        {/* 추천 공모전 목록 */}
+        <section
+          id="recommended-contests"
+          className="mx-auto max-w-[1200px] scroll-mt-24 px-4 py-12 sm:px-8"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h2 className="text-[24px] font-bold tracking-[-0.02em] sm:text-[28px]">
+                {recommendApplied
+                  ? '선택 조건에 맞는 공모전'
+                  : '공모전 둘러보기'}
+              </h2>
+
+              <p className="mt-2 text-sm leading-6 text-[#565E59]">
+                {recommendApplied
+                  ? recommendationSummary
+                  : `마감되지 않은 공모전 ${activeContests.length}개를 살펴보세요.`}
+              </p>
+
+              {recommendApplied && (
+                <button
+                  type="button"
+                  onClick={clearRecommendation}
+                  className="mt-2 text-xs font-semibold text-[#1F4D3A] underline underline-offset-4"
+                >
+                  조건 초기화
+                </button>
+              )}
+            </div>
+
+            <label className="flex items-center gap-2 text-sm text-[#565E59]">
+              정렬
+              <select
+                value={sortMode}
+                onChange={(event) =>
+                  setSortMode(event.target.value as SortMode)
+                }
+                className="h-10 rounded-md border border-[#BCC4BF] bg-white px-3 text-sm text-[#1B1F1D]"
+              >
+                <option value="deadline">마감 빠른 순</option>
+                <option value="newest">최근 등록순</option>
+              </select>
+            </label>
+          </div>
+
+          {/* 분야별 탭 */}
+          <div className="mt-7 flex gap-5 overflow-x-auto border-b border-[#D8DDD9]">
             {categories.map((item) => (
               <button
                 key={item}
                 type="button"
                 onClick={() => setCategory(item)}
-                className={`rounded-full px-4 py-2 text-sm ${
+                className={`shrink-0 border-b-2 pb-3 text-sm font-semibold transition-colors ${
                   category === item
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-white text-slate-600'
+                    ? 'border-[#1F4D3A] text-[#1F4D3A]'
+                    : 'border-transparent text-[#565E59] hover:text-[#1F4D3A]'
                 }`}
               >
                 {item}
               </button>
             ))}
           </div>
-        </section>
 
-        {/* 모바일 2x2 / 데스크톱 1x4 */}
-        <section className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <p className="mt-5 text-xs text-[#565E59]">
+            {loading
+              ? '공모전을 불러오는 중입니다.'
+              : `${filteredContests.length}개의 공모전`}
+            {' · '}
+            실시간 연결: {realtimeStatus}
+          </p>
 
-          {/* 등록된 공모전 */}
-          <div className={statCardClass}>
-            <p className={statLabelClass}>
-              등록된 공모전
-            </p>
-
-            <p className={statValueClass}>
-              {loading ? '-' : contests.length}개
-            </p>
-          </div>
-
-          {/* 접수 중 공모전 */}
-          <button
-            type="button"
-            onClick={moveToAcceptingContests}
-            aria-label={`접수 중 공모전 ${acceptingCount}개 보기`}
-            className={`${statCardClass} cursor-pointer border-blue-100 text-left transition hover:border-blue-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600`}
-          >
-            <div className="min-w-0">
-              <p className={statLabelClass}>
-                접수 중 공모전
-              </p>
-
-              <p className="text-[10px] font-medium leading-4 tracking-tight text-blue-600 sm:mt-1 sm:text-xs">
-                접수 중인 공모전 보기 →
-              </p>
-            </div>
-
-            <p className={`${statValueClass} text-blue-600`}>
-              {loading ? '-' : acceptingCount}개
-            </p>
-          </button>
-
-          {/* 14일 이내 마감 */}
-          <div className={statCardClass}>
-            <p className={statLabelClass}>
-              14일 이내 마감
-            </p>
-
-            <p className={statValueClass}>
-              {loading ? '-' : urgentCount}개
-            </p>
-          </div>
-
-          {/* 대학생 참여 가능 */}
-          <div className={statCardClass}>
-            <p className={statLabelClass}>
-              대학생 참여 가능
-            </p>
-
-            <p className={statValueClass}>
-              {loading ? '-' : studentCount}개
-            </p>
-          </div>
-        </section>
-
-        {/* 공모전 목록 */}
-        <section
-          id="contest-list"
-          className="mt-12 scroll-mt-28"
-        >
-          <div className="mb-6 flex items-center justify-between">
-            <div>
-              <h2 className="text-2xl font-bold">
-                공모전 목록
-              </h2>
-
-              <p className="mt-2 text-sm text-slate-500">
-                총 {filteredContests.length}개의 공모전
-                {' · 마감된 공모전 제외'}
-              </p>
-
-              <p className="mt-2 text-xs text-slate-400">
-                실시간 데이터 연결: {realtimeStatus}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                navigate('/contests?includeClosed=true')
-              }
-              className="shrink-0 font-semibold text-blue-600"
-            >
-              전체보기 →
-            </button>
-          </div>
-
-          {/* 로딩 */}
-          {loading && (
-            <p className="py-10 text-center text-slate-500">
-              공모전 정보를 불러오는 중입니다...
-            </p>
-          )}
-
-          {/* 오류 */}
           {error && (
-            <p className="rounded-xl bg-red-50 p-5 text-red-600">
+            <div className="mt-5 rounded-lg border border-[#D8DDD9] bg-white p-5 text-sm text-[#1B1F1D]">
               데이터 조회 오류: {error}
-            </p>
+            </div>
           )}
 
-          {/* 공모전 카드 */}
           {!loading && !error && (
             visibleContests.length > 0 ? (
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+              <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {visibleContests.map((contest) => (
                   <ContestCard
                     key={contest.id}
                     contest={contest}
+                    recommendationReason={
+                      getRecommendationReason(contest)
+                    }
                   />
                 ))}
               </div>
             ) : (
-              <div className="rounded-xl bg-white p-12 text-center text-slate-500">
-                조건에 맞는 공모전이 없습니다.
+              <div className="mt-5 rounded-lg border border-[#D8DDD9] bg-white p-8 text-center">
+                <p className="font-semibold">
+                  현재 조건에 맞는 공모전이 없습니다.
+                </p>
+
+                <p className="mt-2 text-sm text-[#565E59]">
+                  관심 분야나 참가 방식을 변경해 보세요.
+                </p>
+
+                <button
+                  type="button"
+                  onClick={clearRecommendation}
+                  className="mt-5 rounded-md bg-[#1F4D3A] px-5 py-3 text-sm font-semibold text-white"
+                >
+                  전체 공모전 보기
+                </button>
               </div>
             )
           )}
+
+          {filteredContests.length > 6 && (
+            <div className="mt-8 text-center">
+              <Link
+                to="/contests"
+                className="inline-block rounded-md border border-[#1F4D3A] bg-white px-6 py-3 text-sm font-semibold text-[#1F4D3A] hover:bg-[#F1F5F2]"
+              >
+                전체 공모전 목록 보기 →
+              </Link>
+            </div>
+          )}
+
+          <p className="mt-6 text-xs leading-6 text-[#565E59]">
+            전공은 관련 분야 태그로 연결한 참고 조건입니다.
+            정확한 참가 자격과 접수 일정은
+            주최 기관의 공식 공고를 확인해 주세요.
+          </p>
         </section>
       </main>
+
+      {/* FOOTER */}
+      <footer className="border-t border-[#D8DDD9] bg-white">
+        <div className="mx-auto flex max-w-[1200px] flex-col gap-2 px-4 py-7 text-xs text-[#565E59] sm:px-8">
+          <p className="font-bold text-[#1F4D3A]">
+            공모길잡이
+          </p>
+
+          <p>
+            여러 곳에 흩어진 공모전 정보를
+            쉽게 탐색하고 비교하는 서비스
+          </p>
+
+          <p>
+            공모전 정보는 변경될 수 있으므로
+            지원 전 공식 공고를 확인해 주세요.
+          </p>
+        </div>
+      </footer>
     </div>
   )
 }
