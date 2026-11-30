@@ -1,5 +1,9 @@
 
-import { useEffect, useState } from 'react'
+import {
+  useEffect,
+  useState,
+  type FormEvent,
+} from 'react'
 import { Link, useNavigate } from 'react-router'
 
 import Header from '../components/Header'
@@ -12,6 +16,30 @@ import {
 
 type Participation = 'all' | 'solo' | 'team'
 type SortMode = 'deadline' | 'newest'
+
+type AgeContest = ContestRecord & {
+  min_age?: number | null
+  max_age?: number | null
+}
+
+type SearchConditions = {
+  major: string
+  interests: string[]
+  targets: string[]
+  age: number | null
+  participation: Participation
+}
+
+const TARGET_OPTIONS = [
+  '초등학생',
+  '중학생',
+  '고등학생',
+  '대학생',
+  '대학원생',
+  '일반인',
+  '누구나',
+  '기업',
+]
 
 const majorOptions = [
   { value: '', label: '전공 무관' },
@@ -46,51 +74,247 @@ function getRemainingDays(deadline: string | null) {
   )
 }
 
+function normalizeValue(value: string) {
+  return value.replace(/\s/g, '').trim()
+}
+
+function isUnrestrictedTarget(value: string) {
+  const normalized = normalizeValue(value)
+
+  return (
+    normalized === '누구나' ||
+    normalized === '제한없음'
+  )
+}
+
+function isCompanyTarget(value: string) {
+  return normalizeValue(value) === '기업'
+}
+
+// 1. 참가 대상 검사
+// 복수 선택: OR
+// '누구나'는 개인 대상 선택에도 포함
+// '기업'은 기업이 명시되어 있어야 일치
+function matchesTarget(
+  targets: string[] | null,
+  selectedTargets: string[]
+) {
+  if (selectedTargets.length === 0) {
+    return true
+  }
+
+  if (!targets || targets.length === 0) {
+    return false
+  }
+
+  const hasEveryone = targets.some(
+    isUnrestrictedTarget
+  )
+
+  const hasCompany = targets.some(
+    isCompanyTarget
+  )
+
+  return selectedTargets.some((selected) => {
+    if (selected === '기업') {
+      return hasCompany
+    }
+
+    if (selected === '누구나') {
+      return hasEveryone
+    }
+
+    return (
+      targets.some(
+        (target) =>
+          normalizeValue(target) ===
+          normalizeValue(selected)
+      ) ||
+      hasEveryone
+    )
+  })
+}
+
+// 2. 연령 검사
+// min_age <= 입력 나이 <= max_age
+// NULL은 해당 경계가 등록되지 않은 것으로 처리
+function matchesAge(
+  contest: AgeContest,
+  age: number | null
+) {
+  if (age === null) {
+    return true
+  }
+
+  const minAge = contest.min_age
+  const maxAge = contest.max_age
+
+  if (
+    minAge !== null &&
+    minAge !== undefined &&
+    age < minAge
+  ) {
+    return false
+  }
+
+  if (
+    maxAge !== null &&
+    maxAge !== undefined &&
+    age > maxAge
+  ) {
+    return false
+  }
+
+  return true
+}
+
+// 나이만 입력했을 때
+// 기업 전용 공모전과 참가 대상 미확인 공모전 제외
+function canMatchAgeOnly(
+  targets: string[] | null
+) {
+  if (!targets || targets.length === 0) {
+    return false
+  }
+
+  return targets.some(
+    (target) => !isCompanyTarget(target)
+  )
+}
+
+// 3. 참가 대상과 나이 결합
+// 서로 다른 조건은 AND
+// 기업도 연령 조건을 건너뛰지 않음
+function matchesEligibility(
+  contest: AgeContest,
+  selectedTargets: string[],
+  age: number | null
+) {
+  if (
+    !matchesTarget(
+      contest.target,
+      selectedTargets
+    )
+  ) {
+    return false
+  }
+
+  if (
+    selectedTargets.length === 0 &&
+    age !== null &&
+    !canMatchAgeOnly(contest.target)
+  ) {
+    return false
+  }
+
+  return matchesAge(contest, age)
+}
+
+// 4. 참가 방식 검사
 function matchesParticipation(
   value: string | null,
   preference: Participation
 ) {
-  if (preference === 'all') return true
-  if (!value) return false
-
-  const normalized = value.replace(/\s/g, '')
-
-  if (
-    normalized.includes('모두') ||
-    normalized.includes('상관없음') ||
-    (normalized.includes('개인') &&
-      normalized.includes('팀'))
-  ) {
+  if (preference === 'all') {
     return true
   }
 
-  return preference === 'solo'
-    ? normalized.includes('개인')
-    : normalized.includes('팀')
+  if (!value || !value.trim()) {
+    return false
+  }
+
+  const normalized = normalizeValue(value)
+
+  // 개인과 팀 모두 참가 가능한 표현
+  const both =
+    normalized.includes('모두') ||
+    normalized.includes('상관없음') ||
+    normalized.includes('무관') ||
+    normalized.includes('제한없음') ||
+    normalized.includes('개인·팀') ||
+    normalized.includes('개인/팀') ||
+    normalized.includes('개인또는팀') ||
+    normalized.includes('개인및팀') ||
+    (
+      normalized.includes('개인') &&
+      normalized.includes('팀')
+    )
+
+  if (both) {
+    return true
+  }
+
+  if (preference === 'solo') {
+    return (
+      normalized.includes('개인') ||
+      normalized.includes('1인')
+    )
+  }
+
+  return (
+    normalized.includes('팀') ||
+    normalized.includes('단체')
+  )
+}
+
+function SelectionButton({
+  label,
+  selected,
+  onClick,
+}: {
+  label: string
+  selected: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={`min-h-9 rounded-md border px-2.5 py-2 text-[12px] font-semibold transition-colors sm:text-[13px] ${
+        selected
+          ? 'border-[#1F4D3A] bg-[#1F4D3A] text-white'
+          : 'border-[#BCC4BF] bg-white text-[#1B1F1D] hover:border-[#1F4D3A]'
+      }`}
+    >
+      {selected ? '✓ ' : ''}
+      {label}
+    </button>
+  )
 }
 
 function HomePage() {
   const navigate = useNavigate()
 
-  const [contests, setContests] = useState<ContestRecord[]>([])
+  const [contests, setContests] =
+    useState<AgeContest[]>([])
+
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [realtimeStatus, setRealtimeStatus] = useState('연결 중')
 
-  // 맞춤 탐색 조건
+  const [realtimeStatus, setRealtimeStatus] =
+    useState('연결 중')
+
+  // 맞춤 탐색 입력값
   const [major, setMajor] = useState('')
   const [interests, setInterests] = useState<string[]>([])
+  const [selectedTargets, setSelectedTargets] =
+    useState<string[]>([])
+  const [ageInput, setAgeInput] = useState('')
   const [participation, setParticipation] =
     useState<Participation>('all')
 
-  const [recommendApplied, setRecommendApplied] =
+  const [showAllInterests, setShowAllInterests] =
     useState(false)
+
+  const [appliedConditions, setAppliedConditions] =
+    useState<SearchConditions | null>(null)
 
   const [category, setCategory] = useState('전체')
   const [sortMode, setSortMode] =
     useState<SortMode>('deadline')
 
-  // 기존 Supabase 실시간 조회 유지
+  // Supabase 실시간 조회
   useEffect(() => {
     let active = true
     let requestId = 0
@@ -101,12 +325,22 @@ function HomePage() {
       try {
         const data = await getContests()
 
-        if (!active || currentRequest !== requestId) return
+        if (
+          !active ||
+          currentRequest !== requestId
+        ) {
+          return
+        }
 
         setContests(data)
         setError(null)
       } catch (err) {
-        if (!active || currentRequest !== requestId) return
+        if (
+          !active ||
+          currentRequest !== requestId
+        ) {
+          return
+        }
 
         setError(
           err instanceof Error
@@ -114,7 +348,10 @@ function HomePage() {
             : '공모전 정보를 불러오지 못했습니다.'
         )
       } finally {
-        if (active && currentRequest === requestId) {
+        if (
+          active &&
+          currentRequest === requestId
+        ) {
           setLoading(false)
         }
       }
@@ -158,56 +395,111 @@ function HomePage() {
 
   const today = getLocalDate(new Date())
 
-  // 마감일이 지난 공모전 제외
   const activeContests = contests.filter(
     (contest) =>
       !contest.deadline ||
       contest.deadline >= today
   )
 
-  // 실제 DB에 등록된 태그
-  const categories = [
-    '전체',
-    ...Array.from(
-      new Set(
-        activeContests.flatMap(
-          (contest) => contest.tags ?? []
-        )
+  // 현재 DB의 관심 분야 태그
+  const interestOptions = Array.from(
+    new Set(
+      activeContests.flatMap(
+        (contest) => contest.tags ?? []
       )
-    ).sort((a, b) => a.localeCompare(b, 'ko')),
-  ]
+    )
+  ).sort((a, b) => a.localeCompare(b, 'ko'))
+
+  const visibleInterestOptions = showAllInterests
+    ? interestOptions
+    : Array.from(
+        new Set([
+          ...interests,
+          ...interestOptions.slice(0, 10),
+        ])
+      )
+
+  const categories = ['전체', ...interestOptions]
 
   function toggleInterest(tag: string) {
     setInterests((previous) =>
       previous.includes(tag)
-        ? previous.filter((item) => item !== tag)
+        ? previous.filter(
+            (item) => item !== tag
+          )
         : [...previous, tag]
     )
-
-    setRecommendApplied(false)
   }
 
-  // 맞춤 탐색: 실제 태그와 참가 형태 기준
+  function toggleTarget(target: string) {
+    setSelectedTargets((previous) =>
+      previous.includes(target)
+        ? previous.filter(
+            (item) => item !== target
+          )
+        : [...previous, target]
+    )
+  }
+
+  const age =
+    ageInput.trim() === ''
+      ? null
+      : Number(ageInput)
+
+  const ageValid =
+    age === null ||
+    (
+      Number.isInteger(age) &&
+      age >= 0 &&
+      age <= 120
+    )
+
+  const hasSearchCondition =
+    major !== '' ||
+    interests.length > 0 ||
+    selectedTargets.length > 0 ||
+    age !== null ||
+    participation !== 'all'
+
+  // 5. 모든 추천 조건 결합
+  // 전공 AND 관심 분야 AND 참가 자격 AND 참가 방식
   const recommendedContests = activeContests.filter(
     (contest) => {
-      if (!recommendApplied) return true
+      if (!appliedConditions) {
+        return true
+      }
 
       const tags = contest.tags ?? []
 
       const matchesMajor =
-        major === '' || tags.includes(major)
+        !appliedConditions.major ||
+        tags.includes(appliedConditions.major)
 
-      const matchesInterest =
-        interests.length === 0 ||
-        interests.some((tag) => tags.includes(tag))
+      // 관심 분야 복수 선택: OR
+      const matchesInterests =
+        appliedConditions.interests.length === 0 ||
+        appliedConditions.interests.some(
+          (tag) => tags.includes(tag)
+        )
+
+      const matchesTargetAndAge =
+        matchesEligibility(
+          contest,
+          appliedConditions.targets,
+          appliedConditions.age
+        )
+
+      const matchesParticipationType =
+        matchesParticipation(
+          contest.participation_type,
+          appliedConditions.participation
+        )
 
       return (
         matchesMajor &&
-        matchesInterest &&
-        matchesParticipation(
-          contest.participation_type,
-          participation
-        )
+        matchesInterests &&
+        matchesTargetAndAge &&
+        matchesParticipationType
       )
     }
   )
@@ -223,8 +515,13 @@ function HomePage() {
         return b.id - a.id
       }
 
-      if (!a.deadline) return b.deadline ? 1 : b.id - a.id
-      if (!b.deadline) return -1
+      if (!a.deadline) {
+        return b.deadline ? 1 : b.id - a.id
+      }
+
+      if (!b.deadline) {
+        return -1
+      }
 
       return (
         a.deadline.localeCompare(b.deadline) ||
@@ -232,10 +529,9 @@ function HomePage() {
       )
     })
 
-  // 처음에는 6개까지만 표시
   const visibleContests = filteredContests.slice(0, 6)
 
-  // 앞으로 14일 이내 마감되는 공모전
+  // 14일 이내 마감 공모전
   const soonDate = new Date()
   soonDate.setDate(soonDate.getDate() + 14)
 
@@ -249,16 +545,32 @@ function HomePage() {
         contest.deadline <= soonDateString
     )
     .sort((a, b) =>
-      (a.deadline ?? '').localeCompare(b.deadline ?? '')
+      (a.deadline ?? '').localeCompare(
+        b.deadline ?? ''
+      )
     )
     .slice(0, 4)
 
-  function handleRecommend(event: React.FormEvent) {
+  function handleRecommend(
+    event: FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault()
 
-    if (interests.length === 0) return
+    if (
+      !hasSearchCondition ||
+      !ageValid
+    ) {
+      return
+    }
 
-    setRecommendApplied(true)
+    setAppliedConditions({
+      major,
+      interests: [...interests],
+      targets: [...selectedTargets],
+      age,
+      participation,
+    })
+
     setCategory('전체')
 
     document
@@ -272,109 +584,151 @@ function HomePage() {
   function clearRecommendation() {
     setMajor('')
     setInterests([])
+    setSelectedTargets([])
+    setAgeInput('')
     setParticipation('all')
-    setRecommendApplied(false)
+    setAppliedConditions(null)
     setCategory('전체')
   }
 
-  const recommendationSummary = [
-    major
-      ? majorOptions.find((item) => item.value === major)
-          ?.label
-      : null,
-    interests.join(', '),
-    participation === 'solo'
-      ? '개인 참가'
-      : participation === 'team'
-        ? '팀 참가'
-        : '참가 방식 무관',
-  ]
-    .filter(Boolean)
-    .join(' · ')
-
-  function getRecommendationReason(contest: ContestRecord) {
-    if (!recommendApplied) return undefined
-
-    const matchedTags = interests.filter((tag) =>
-      (contest.tags ?? []).includes(tag)
-    )
-
-    return [
-      matchedTags.length > 0
-        ? `${matchedTags.join(', ')} 관심 분야`
-        : null,
-      participation === 'solo'
-        ? '개인 참가 조건'
-        : participation === 'team'
-          ? '팀 참가 조건'
+  const recommendationSummary = appliedConditions
+    ? [
+        appliedConditions.major
+          ? majorOptions.find(
+              (item) =>
+                item.value === appliedConditions.major
+            )?.label
           : null,
-    ]
-      .filter(Boolean)
-      .join(' · ')
+
+        appliedConditions.interests.length > 0
+          ? `관심 분야: ${appliedConditions.interests.join(', ')}`
+          : null,
+
+        appliedConditions.targets.length > 0
+          ? `참가 대상: ${appliedConditions.targets.join(', ')}`
+          : null,
+
+        appliedConditions.age !== null
+          ? `만 ${appliedConditions.age}세`
+          : null,
+
+        appliedConditions.participation === 'solo'
+          ? '개인 참가'
+          : appliedConditions.participation === 'team'
+            ? '팀 참가'
+            : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : ''
+
+  function getRecommendationReason(
+    contest: AgeContest
+  ) {
+    if (!appliedConditions) {
+      return undefined
+    }
+
+    const matchedInterests =
+      appliedConditions.interests.filter(
+        (tag) =>
+          (contest.tags ?? []).includes(tag)
+      )
+
+    const reasons = [
+      appliedConditions.major
+        ? '전공 관련 분야'
+        : null,
+
+      matchedInterests.length > 0
+        ? `${matchedInterests.join(', ')} 관심 분야`
+        : null,
+
+      appliedConditions.targets.length > 0
+        ? '참가 대상 조건 일치'
+        : null,
+
+      appliedConditions.age !== null
+        ? '입력한 연령 범위 조건 일치'
+        : null,
+
+      appliedConditions.participation !== 'all'
+        ? '참가 방식 조건 일치'
+        : null,
+    ].filter(Boolean)
+
+    return reasons.join(' · ')
   }
 
   return (
     <div className="min-h-screen bg-[#F5F6F3] text-[#1B1F1D]">
       <Header
-        onFindContests={() => navigate('/contests')}
+        onFindContests={() =>
+          navigate('/contests')
+        }
       />
 
       <main>
-        {/* HERO + 맞춤 탐색 폼 */}
-        <section className="mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-10 px-4 py-12 sm:px-8 lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-16 lg:py-14">
+        {/* HERO + 맞춤 탐색 */}
+        <section className="mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-8 px-4 py-12 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)] lg:gap-12 lg:py-14">
+
+          {/* 왼쪽 소개 */}
           <div>
             <p className="mb-5 text-xs font-semibold tracking-[0.18em] text-[#1F4D3A]">
               YOUR CONTEST GUIDE
             </p>
 
-            <h1 className="word-keep text-[28px] font-bold leading-[1.4] tracking-[-0.03em] sm:text-4xl lg:text-[40px]">
+            <h1 className="word-keep text-[28px] font-bold leading-[1.4] tracking-[-0.03em] sm:text-4xl lg:text-[38px]">
               전공이랑 관심 분야만
               <br />
               알려주세요.
               <br />
+
               <span className="relative inline-block">
                 <span className="relative z-10">
                   지금 낼 수 있는
                 </span>
+
                 <span
                   aria-hidden="true"
                   className="absolute bottom-1 left-0 right-0 h-[10px] bg-[#F7D774] sm:h-[13px]"
                 />
               </span>
+
               {' '}공모전을
               <br />
               함께 찾아드릴게요.
             </h1>
 
-            <p className="word-keep mt-6 max-w-[530px] text-[15px] leading-8 text-[#565E59] sm:text-[17px]">
+            <p className="word-keep mt-6 max-w-[500px] text-[15px] leading-8 text-[#565E59] sm:text-[17px]">
               흩어진 공모전 정보를 한곳에서 살펴보고,
-              관심 분야와 참가 방식에 맞는 공모전을
+              관심 분야와 참가 조건에 맞는 공모전을
               골라보세요.
             </p>
 
             <Link
               to="/contests"
-              className="mt-7 inline-block text-sm font-semibold text-[#1F4D3A] underline decoration-[#1F4D3A] underline-offset-4"
+              className="mt-7 inline-block text-sm font-semibold text-[#1F4D3A] underline underline-offset-4"
             >
               조건 없이 전체 공모전 보기 →
             </Link>
           </div>
 
-          {/* 추천 폼 */}
+          {/* 맞춤 탐색 폼 */}
           <form
             onSubmit={handleRecommend}
-            className="rounded-lg border border-[#D8DDD9] bg-white p-5 sm:p-7"
+            className="min-w-0 rounded-lg border border-[#D8DDD9] bg-white p-5 sm:p-7"
           >
             <h2 className="text-xl font-bold tracking-[-0.02em]">
-              3가지만 고르면 찾아드려요
+              원하는 조건으로 찾아드려요
             </h2>
 
-            <p className="mt-2 text-[13px] leading-6 text-[#565E59]">
-              현재 등록된 공모전의 분야 태그와 참가 형태를
-              기준으로 찾습니다.
+            <p className="word-keep mt-2 text-[13px] leading-6 text-[#565E59]">
+              현재 등록된 공모전의 분야, 참가 대상,
+              연령 및 참가 형태를 기준으로 찾습니다.
             </p>
 
-            {/* 전공 */}
+            {/* 01. 전공 계열 */}
             <div className="mt-7">
               <label
                 htmlFor="major"
@@ -389,10 +743,9 @@ function HomePage() {
               <select
                 id="major"
                 value={major}
-                onChange={(event) => {
+                onChange={(event) =>
                   setMajor(event.target.value)
-                  setRecommendApplied(false)
-                }}
+                }
                 className="h-11 w-full rounded-md border border-[#BCC4BF] bg-white px-3 text-sm text-[#1B1F1D]"
               >
                 {majorOptions.map((option) => (
@@ -406,84 +759,185 @@ function HomePage() {
               </select>
             </div>
 
-            {/* 관심 분야 */}
+            {/* 02. 관심 분야 */}
             <fieldset className="mt-7">
               <legend className="text-sm font-semibold">
                 <span className="mr-2 font-mono-brand text-[#1F4D3A]">
                   02.
                 </span>
+
                 관심 분야
+
                 <span className="ml-2 text-xs font-normal text-[#565E59]">
                   복수 선택 가능
                 </span>
               </legend>
 
               <div className="mt-3 flex flex-wrap gap-2">
-                {categories
-                  .filter((item) => item !== '전체')
-                  .map((tag) => {
-                    const selected = interests.includes(tag)
-
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => toggleInterest(tag)}
-                        className={`min-h-10 rounded-md border px-3 py-2 text-[13px] font-semibold transition-colors ${
-                          selected
-                            ? 'border-[#1F4D3A] bg-[#1F4D3A] text-white'
-                            : 'border-[#BCC4BF] bg-white text-[#1B1F1D] hover:border-[#1F4D3A]'
-                        }`}
-                      >
-                        {selected ? '✓ ' : ''}
-                        {tag}
-                      </button>
-                    )
-                  })}
+                {visibleInterestOptions.map((tag) => (
+                  <SelectionButton
+                    key={tag}
+                    label={tag}
+                    selected={interests.includes(tag)}
+                    onClick={() =>
+                      toggleInterest(tag)
+                    }
+                  />
+                ))}
               </div>
 
-              {categories.length <= 1 && (
+              {interestOptions.length > 10 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setShowAllInterests(
+                      (previous) => !previous
+                    )
+                  }
+                  className="mt-3 text-xs font-semibold text-[#1F4D3A] underline underline-offset-4"
+                >
+                  {showAllInterests
+                    ? '관심 분야 접기 ↑'
+                    : `관심 분야 더 보기 (${interestOptions.length}개) ↓`}
+                </button>
+              )}
+
+              {interestOptions.length === 0 && (
                 <p className="mt-3 text-xs text-[#565E59]">
-                  공모전 데이터에 분야가 등록되면
-                  선택할 수 있습니다.
+                  등록된 관심 분야가 없습니다.
                 </p>
               )}
             </fieldset>
 
-            {/* 참가 형태 */}
+            {/* 03 + 04. 참가 자격 */}
+            <div className="mt-7 grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] md:gap-4">
+
+              {/* 03. 참가 대상 */}
+              <fieldset className="min-w-0">
+                <legend className="text-sm font-semibold">
+                  <span className="mr-2 font-mono-brand text-[#1F4D3A]">
+                    03.
+                  </span>
+                  참가 대상
+                </legend>
+
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {TARGET_OPTIONS.map((target) => (
+                    <SelectionButton
+                      key={target}
+                      label={target}
+                      selected={
+                        selectedTargets.includes(
+                          target
+                        )
+                      }
+                      onClick={() =>
+                        toggleTarget(target)
+                      }
+                    />
+                  ))}
+                </div>
+
+                <p className="mt-2 text-xs leading-5 text-[#565E59]">
+                  복수 선택 가능
+                </p>
+              </fieldset>
+
+              {/* 04. 만 나이 */}
+              <div className="min-w-0">
+                <label
+                  htmlFor="age"
+                  className="block text-sm font-semibold"
+                >
+                  <span className="mr-2 font-mono-brand text-[#1F4D3A]">
+                    04.
+                  </span>
+                  만 나이
+
+                  <span className="ml-1 text-xs font-normal text-[#565E59]">
+                    (선택)
+                  </span>
+                </label>
+
+                <div className="mt-3 flex h-11 items-center gap-2 rounded-md border border-[#BCC4BF] bg-white px-3 focus-within:border-[#1F4D3A]">
+                  <input
+                    id="age"
+                    type="number"
+                    min="0"
+                    max="120"
+                    step="1"
+                    inputMode="numeric"
+                    placeholder="예: 22"
+                    value={ageInput}
+                    onChange={(event) =>
+                      setAgeInput(
+                        event.target.value
+                      )
+                    }
+                    aria-invalid={!ageValid}
+                    className="min-w-0 w-full flex-1 bg-transparent text-sm text-[#1B1F1D] outline-none"
+                  />
+
+                  <span className="shrink-0 text-sm text-[#565E59]">
+                    세
+                  </span>
+                </div>
+
+                {!ageValid ? (
+                  <p className="mt-2 text-xs leading-5 text-red-600">
+                    0~120 사이의 정수를 입력해 주세요.
+                  </p>
+                ) : (
+                  <p className="word-keep mt-2 text-xs leading-5 text-[#565E59]">
+                    등록된 연령 제한을 기준으로 검색합니다.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* 05. 참가 방식 */}
             <fieldset className="mt-7">
               <legend className="text-sm font-semibold">
                 <span className="mr-2 font-mono-brand text-[#1F4D3A]">
-                  03.
+                  05.
                 </span>
                 참가 방식
               </legend>
 
               <div className="mt-3 grid grid-cols-3 overflow-hidden rounded-md border border-[#BCC4BF]">
                 {[
-                  { value: 'solo', label: '개인' },
-                  { value: 'team', label: '팀' },
-                  { value: 'all', label: '상관없음' },
+                  {
+                    value: 'solo',
+                    label: '개인',
+                  },
+                  {
+                    value: 'team',
+                    label: '팀',
+                  },
+                  {
+                    value: 'all',
+                    label: '상관없음',
+                  },
                 ].map((option, index) => (
                   <button
                     key={option.value}
                     type="button"
                     aria-pressed={
-                      participation === option.value
+                      participation ===
+                      option.value
                     }
-                    onClick={() => {
+                    onClick={() =>
                       setParticipation(
                         option.value as Participation
                       )
-                      setRecommendApplied(false)
-                    }}
+                    }
                     className={`h-11 text-sm font-semibold ${
                       index > 0
                         ? 'border-l border-[#BCC4BF]'
                         : ''
                     } ${
-                      participation === option.value
+                      participation ===
+                      option.value
                         ? 'bg-[#1F4D3A] text-white'
                         : 'bg-white text-[#565E59]'
                     }`}
@@ -494,17 +948,21 @@ function HomePage() {
               </div>
             </fieldset>
 
+            {/* 검색 실행 */}
             <button
               type="submit"
-              disabled={interests.length === 0}
+              disabled={
+                !hasSearchCondition ||
+                !ageValid
+              }
               className="mt-8 h-[52px] w-full rounded-md bg-[#1F4D3A] text-base font-semibold text-white transition-colors hover:bg-[#173B2C] disabled:cursor-not-allowed disabled:bg-[#D8DDD9] disabled:text-[#565E59]"
             >
               선택한 조건으로 공모전 찾기 →
             </button>
 
-            {interests.length === 0 && (
+            {!hasSearchCondition && (
               <p className="mt-3 text-center text-xs text-[#565E59]">
-                관심 분야를 1개 이상 골라 주세요.
+                조건을 1개 이상 선택해 주세요.
               </p>
             )}
           </form>
@@ -535,9 +993,10 @@ function HomePage() {
             {upcomingContests.length > 0 ? (
               <div className="mt-5 grid gap-2 lg:grid-cols-2">
                 {upcomingContests.map((contest) => {
-                  const remaining = getRemainingDays(
-                    contest.deadline
-                  )
+                  const remaining =
+                    getRemainingDays(
+                      contest.deadline
+                    )
 
                   return (
                     <Link
@@ -564,7 +1023,8 @@ function HomePage() {
                         </p>
 
                         <p className="mt-1 truncate text-xs text-[#565E59]">
-                          {contest.organizer || '주최 기관 미정'}
+                          {contest.organizer ||
+                            '주최 기관 미정'}
                           {' · '}
                           {contest.deadline} 마감
                         </p>
@@ -586,7 +1046,7 @@ function HomePage() {
           </div>
         </section>
 
-        {/* 추천 공모전 목록 */}
+        {/* 공모전 목록 */}
         <section
           id="recommended-contests"
           className="mx-auto max-w-[1200px] scroll-mt-24 px-4 py-12 sm:px-8"
@@ -594,18 +1054,18 @@ function HomePage() {
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="text-[24px] font-bold tracking-[-0.02em] sm:text-[28px]">
-                {recommendApplied
+                {appliedConditions
                   ? '선택 조건에 맞는 공모전'
                   : '공모전 둘러보기'}
               </h2>
 
-              <p className="mt-2 text-sm leading-6 text-[#565E59]">
-                {recommendApplied
+              <p className="word-keep mt-2 text-sm leading-6 text-[#565E59]">
+                {appliedConditions
                   ? recommendationSummary
                   : `마감되지 않은 공모전 ${activeContests.length}개를 살펴보세요.`}
               </p>
 
-              {recommendApplied && (
+              {appliedConditions && (
                 <button
                   type="button"
                   onClick={clearRecommendation}
@@ -618,15 +1078,23 @@ function HomePage() {
 
             <label className="flex items-center gap-2 text-sm text-[#565E59]">
               정렬
+
               <select
                 value={sortMode}
                 onChange={(event) =>
-                  setSortMode(event.target.value as SortMode)
+                  setSortMode(
+                    event.target.value as SortMode
+                  )
                 }
                 className="h-10 rounded-md border border-[#BCC4BF] bg-white px-3 text-sm text-[#1B1F1D]"
               >
-                <option value="deadline">마감 빠른 순</option>
-                <option value="newest">최근 등록순</option>
+                <option value="deadline">
+                  마감 빠른 순
+                </option>
+
+                <option value="newest">
+                  최근 등록순
+                </option>
               </select>
             </label>
           </div>
@@ -637,7 +1105,9 @@ function HomePage() {
               <button
                 key={item}
                 type="button"
-                onClick={() => setCategory(item)}
+                onClick={() =>
+                  setCategory(item)
+                }
                 className={`shrink-0 border-b-2 pb-3 text-sm font-semibold transition-colors ${
                   category === item
                     ? 'border-[#1F4D3A] text-[#1F4D3A]'
@@ -658,7 +1128,7 @@ function HomePage() {
           </p>
 
           {error && (
-            <div className="mt-5 rounded-lg border border-[#D8DDD9] bg-white p-5 text-sm text-[#1B1F1D]">
+            <div className="mt-5 rounded-lg border border-[#D8DDD9] bg-white p-5 text-sm">
               데이터 조회 오류: {error}
             </div>
           )}
@@ -666,15 +1136,19 @@ function HomePage() {
           {!loading && !error && (
             visibleContests.length > 0 ? (
               <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                {visibleContests.map((contest) => (
-                  <ContestCard
-                    key={contest.id}
-                    contest={contest}
-                    recommendationReason={
-                      getRecommendationReason(contest)
-                    }
-                  />
-                ))}
+                {visibleContests.map(
+                  (contest) => (
+                    <ContestCard
+                      key={contest.id}
+                      contest={contest}
+                      recommendationReason={
+                        getRecommendationReason(
+                          contest
+                        )
+                      }
+                    />
+                  )
+                )}
               </div>
             ) : (
               <div className="mt-5 rounded-lg border border-[#D8DDD9] bg-white p-8 text-center">
@@ -683,7 +1157,8 @@ function HomePage() {
                 </p>
 
                 <p className="mt-2 text-sm text-[#565E59]">
-                  관심 분야나 참가 방식을 변경해 보세요.
+                  관심 분야, 참가 대상 또는
+                  나이를 변경해 보세요.
                 </p>
 
                 <button
@@ -708,8 +1183,11 @@ function HomePage() {
             </div>
           )}
 
-          <p className="mt-6 text-xs leading-6 text-[#565E59]">
-            전공은 관련 분야 태그로 연결한 참고 조건입니다.
+          <p className="word-keep mt-6 text-xs leading-6 text-[#565E59]">
+            선택 조건과 등록된 데이터가 일치하는
+            공모전을 표시합니다.
+            나이 조건이 비어 있거나 참가 부문별로
+            다른 공모전은 추가 확인이 필요할 수 있습니다.
             정확한 참가 자격과 접수 일정은
             주최 기관의 공식 공고를 확인해 주세요.
           </p>

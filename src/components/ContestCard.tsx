@@ -1,6 +1,8 @@
 
 import { useState } from 'react'
 import { Link } from 'react-router'
+
+import FavoriteButton from './FavoriteButton'
 import type { ContestRecord } from '../lib/contests'
 
 type ContestCardProps = {
@@ -17,10 +19,13 @@ function getRemainingDays(deadline: string | null) {
   const today = new Date()
   today.setHours(0, 0, 0, 0)
 
-  const end = new Date(`${deadline}T00:00:00`)
+  const endDate = new Date(
+    `${deadline}T00:00:00`
+  )
 
   return Math.ceil(
-    (end.getTime() - today.getTime()) / 86400000
+    (endDate.getTime() - today.getTime()) /
+      86400000
   )
 }
 
@@ -46,7 +51,9 @@ function ContestCard({
   const [failedImageUrl, setFailedImageUrl] =
     useState<string | null>(null)
 
-  const remaining = getRemainingDays(contest.deadline)
+  const remaining = getRemainingDays(
+    contest.deadline
+  )
 
   const deadlineText =
     remaining === null
@@ -64,10 +71,17 @@ function ContestCard({
         ? 'bg-[#F2B705] text-[#1B1F1D]'
         : 'bg-[#FDF3D0] text-[#1B1F1D]'
 
+  // image_url 컬럼이 없더라도 동작
+  const imageValue = (
+    contest as ContestRecord & {
+      image_url?: string | null
+    }
+  ).image_url
+
   const imageUrl =
-    contest.image_url &&
-    /^https?:\/\//i.test(contest.image_url)
-      ? contest.image_url
+    imageValue &&
+    /^https?:\/\//i.test(imageValue)
+      ? imageValue
       : null
 
   const showImage =
@@ -76,41 +90,59 @@ function ContestCard({
 
   const officialUrl =
     contest.official_url &&
-    /^https?:\/\//i.test(contest.official_url)
+    /^https?:\/\//i.test(
+      contest.official_url
+    )
       ? contest.official_url
       : null
 
-  const coverColor = getCoverColor(contest.tags)
-  const mainTag = contest.tags?.[0] || '공모전'
+  const coverColor = getCoverColor(
+    contest.tags
+  )
+
+  const mainTag =
+    contest.tags?.[0] || '공모전'
 
   return (
     <article
-      className={`flex h-full min-w-0 flex-col overflow-hidden rounded-lg border bg-white transition-colors duration-150 hover:border-[#1F4D3A] ${
+      className={`relative flex h-full min-w-0 flex-col overflow-hidden rounded-lg border bg-white transition-colors hover:border-[#1F4D3A] ${
         selected
-          ? 'border-[#1F4D3A]'
+          ? 'border-[#1F4D3A] ring-1 ring-[#1F4D3A]'
           : 'border-[#D8DDD9]'
       }`}
     >
+      {/* 즐겨찾기 버튼 */}
+      <div className="absolute right-3 top-3 z-10">
+        <FavoriteButton
+          contestId={contest.id}
+          compact
+        />
+      </div>
+
       <Link
         to={`/contests/${contest.id}`}
         className="flex flex-1 flex-col"
       >
-        {/* 표지 */}
+        {/* 포스터 영역 */}
         <div
           className="relative flex h-36 flex-col justify-between overflow-hidden p-4"
-          style={{ backgroundColor: coverColor }}
+          style={{
+            backgroundColor: coverColor,
+          }}
         >
           {showImage ? (
             <img
               src={imageUrl}
               alt={`${contest.title} 포스터`}
               loading="lazy"
-              onError={() => setFailedImageUrl(imageUrl)}
+              onError={() =>
+                setFailedImageUrl(imageUrl)
+              }
               className="absolute inset-0 h-full w-full object-contain"
             />
           ) : (
             <>
-              <span className="relative z-10 font-mono-brand text-[11px] font-semibold text-[#565E59]">
+              <span className="relative z-[1] max-w-[75%] truncate font-mono-brand text-[11px] font-semibold text-[#565E59]">
                 {mainTag}
               </span>
 
@@ -120,18 +152,20 @@ function ContestCard({
                 fill="none"
                 aria-hidden="true"
               >
-                {[10, 25, 40, 55, 70].map((offset) => (
-                  <path
-                    key={offset}
-                    d={`M${offset} 160 C${offset - 35} 115 ${offset + 75} 95 ${offset + 30} 0`}
-                    stroke="#1F4D3A"
-                    strokeOpacity="0.17"
-                    strokeWidth="1.5"
-                  />
-                ))}
+                {[10, 25, 40, 55, 70].map(
+                  (offset) => (
+                    <path
+                      key={offset}
+                      d={`M${offset} 160 C${offset - 35} 115 ${offset + 75} 95 ${offset + 30} 0`}
+                      stroke="#1F4D3A"
+                      strokeOpacity="0.17"
+                      strokeWidth="1.5"
+                    />
+                  )
+                )}
               </svg>
 
-              <p className="relative z-10 line-clamp-2 max-w-[85%] text-lg font-bold leading-snug text-[#1B1F1D] word-keep">
+              <p className="relative z-[1] line-clamp-2 max-w-[85%] text-lg font-bold leading-snug text-[#1B1F1D] word-keep">
                 {contest.title}
               </p>
             </>
@@ -159,22 +193,26 @@ function ContestCard({
           </h3>
 
           <p className="mt-2 text-[13px] text-[#565E59]">
-            {contest.organizer || '주최 기관 미정'}
+            {contest.organizer ||
+              '주최 기관 미정'}
           </p>
 
           <p className="mt-4 text-sm font-semibold text-[#1F4D3A]">
-            {contest.prize || '시상 내역 미정'}
+            {contest.prize ||
+              '시상 내역 미정'}
           </p>
 
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {(contest.target ?? []).slice(0, 2).map((item) => (
-              <span
-                key={item}
-                className="rounded bg-[#F1F5F2] px-2 py-1 text-xs text-[#565E59]"
-              >
-                {item}
-              </span>
-            ))}
+            {(contest.target ?? [])
+              .slice(0, 2)
+              .map((item) => (
+                <span
+                  key={item}
+                  className="rounded bg-[#F1F5F2] px-2 py-1 text-xs text-[#565E59]"
+                >
+                  {item}
+                </span>
+              ))}
 
             {contest.participation_type && (
               <span className="rounded bg-[#F1F5F2] px-2 py-1 text-xs text-[#565E59]">
@@ -189,19 +227,27 @@ function ContestCard({
         </div>
       </Link>
 
+      {/* 맞춤 탐색 결과 설명 */}
       {recommendationReason && (
         <div className="border-t border-[#D8DDD9] bg-[#F1F5F2] px-[18px] py-3 text-xs leading-5 text-[#1F4D3A]">
-          <span className="mr-2 font-bold">선택 조건 일치</span>
+          <span className="mr-2 font-bold">
+            선택 조건 일치
+          </span>
           {recommendationReason}
         </div>
       )}
 
+      {/* 기존 비교 기능 */}
       {onToggleCompare && (
         <div className="border-t border-[#D8DDD9] p-3">
           <button
             type="button"
-            onClick={() => onToggleCompare(contest.id)}
-            disabled={compareDisabled && !selected}
+            onClick={() =>
+              onToggleCompare(contest.id)
+            }
+            disabled={
+              compareDisabled && !selected
+            }
             aria-pressed={selected}
             className={`w-full rounded-md border px-4 py-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
               selected
@@ -209,11 +255,14 @@ function ContestCard({
                 : 'border-[#BCC4BF] bg-white text-[#1F4D3A] hover:bg-[#F1F5F2]'
             }`}
           >
-            {selected ? '비교 선택됨 (해제)' : '+ 비교에 추가'}
+            {selected
+              ? '비교 선택됨 (해제)'
+              : '+ 비교에 추가'}
           </button>
         </div>
       )}
 
+      {/* 공식 공고 링크 */}
       {officialUrl && (
         <a
           href={officialUrl}
