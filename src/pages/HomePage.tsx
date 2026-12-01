@@ -58,8 +58,7 @@ const majorOptions = [
   { value: '문화·예술', label: '문화·예술' },
 ]
 
-// 공모전 둘러보기의 고정 분야 탭
-// DB의 세부 태그를 수정하지 않고 UI에서 묶어서 표시
+// 공모전 둘러보기 고정 분야 탭
 const CATEGORY_GROUPS: CategoryGroup[] = [
   {
     label: '전체',
@@ -138,22 +137,32 @@ const CATEGORY_GROUPS: CategoryGroup[] = [
 
 function getLocalDate(date: Date) {
   const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
+  const month = String(
+    date.getMonth() + 1
+  ).padStart(2, '0')
+
+  const day = String(
+    date.getDate()
+  ).padStart(2, '0')
 
   return `${year}-${month}-${day}`
 }
 
 function getRemainingDays(deadline: string | null) {
-  if (!deadline) return null
+  if (!deadline) {
+    return null
+  }
 
   const today = new Date()
   today.setHours(0, 0, 0, 0)
 
-  const end = new Date(`${deadline}T00:00:00`)
+  const end = new Date(
+    `${deadline}T00:00:00`
+  )
 
   return Math.ceil(
-    (end.getTime() - today.getTime()) / 86400000
+    (end.getTime() - today.getTime()) /
+      86400000
   )
 }
 
@@ -174,9 +183,78 @@ function isCompanyTarget(value: string) {
   return normalizeValue(value) === '기업'
 }
 
+// NEW: 전공 제한이 없는 공모전 판별
+function isMajorUnrestricted(
+  contest: AgeContest
+) {
+  // 일반 개인 누구나 참가 가능하면
+  // 특정 전공에 제한되지 않는 것으로 분류
+  const openToEveryone = (
+    contest.target ?? []
+  ).some(isUnrestrictedTarget)
+
+  if (openToEveryone) {
+    return true
+  }
+
+  // 공고 상세 조건에 전공 무관이 명시된 경우
+  const details = normalizeValue(
+    contest.eligibility_details ?? ''
+  ).toLowerCase()
+
+  const unrestrictedExpressions = [
+    '전공무관',
+    '학과무관',
+    '전공불문',
+    '학과불문',
+    '전공제한없음',
+    '학과제한없음',
+    '전공상관없음',
+    '학과상관없음',
+    '전공에상관없이',
+    '학과에상관없이',
+    '전공에관계없이',
+    '학과에관계없이',
+    '전공과관계없이',
+    '비전공자도',
+  ]
+
+  return unrestrictedExpressions.some(
+    (expression) =>
+      details.includes(expression)
+  )
+}
+
+// NEW: 전공 분야 필터
+// 해당 분야 공모전 OR 전공 무관 공모전
+function matchesMajor(
+  contest: AgeContest,
+  selectedMajor: string
+) {
+  // 전공 무관 선택 시 제한하지 않음
+  if (!selectedMajor) {
+    return true
+  }
+
+  // 선택한 전공 분야의 공모전
+  const isRelatedMajor = (
+    contest.tags ?? []
+  ).some(
+    (tag) =>
+      normalizeValue(tag) ===
+      normalizeValue(selectedMajor)
+  )
+
+  if (isRelatedMajor) {
+    return true
+  }
+
+  // 전공 제한이 없는 공모전
+  return isMajorUnrestricted(contest)
+}
+
 // 참가 대상 필터
-// 복수 선택: OR 조건
-// 기업은 기업 참가가 명시되어 있어야 일치
+// 복수 선택은 OR
 function matchesTarget(
   targets: string[] | null,
   selectedTargets: string[]
@@ -248,7 +326,8 @@ function matchesAge(
   return true
 }
 
-// 나이만 입력했을 때 기업 전용 공모전 제외
+// 나이만 입력했을 때
+// 기업 전용 공모전 제외
 function canMatchAgeOnly(
   targets: string[] | null
 ) {
@@ -287,7 +366,7 @@ function matchesEligibility(
   return matchesAge(contest, age)
 }
 
-// 개인/팀 참가 방식 필터
+// 참가 방식 필터
 function matchesParticipation(
   value: string | null,
   preference: Participation
@@ -333,7 +412,7 @@ function matchesParticipation(
   )
 }
 
-// 고정 분야 탭 필터
+// 공모전 둘러보기의 통합 분야 필터
 function matchesCategory(
   tags: string[] | null,
   category: string
@@ -390,29 +469,35 @@ function HomePage() {
     useState<AgeContest[]>([])
 
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+
+  const [error, setError] =
+    useState<string | null>(null)
 
   const [realtimeStatus, setRealtimeStatus] =
     useState('연결 중')
 
-  // 맞춤 탐색 입력값
+  // 맞춤 탐색 입력
   const [major, setMajor] = useState('')
-  const [interests, setInterests] = useState<string[]>([])
+  const [interests, setInterests] =
+    useState<string[]>([])
+
   const [selectedTargets, setSelectedTargets] =
     useState<string[]>([])
+
   const [ageInput, setAgeInput] = useState('')
+
   const [participation, setParticipation] =
     useState<Participation>('all')
 
   const [showAllInterests, setShowAllInterests] =
     useState(false)
 
-  // 적용된 맞춤 탐색 조건
+  // 적용된 검색 조건
   const [appliedConditions, setAppliedConditions] =
     useState<SearchConditions | null>(null)
 
-  // 공모전 둘러보기 분야 탭
-  const [category, setCategory] = useState('전체')
+  const [category, setCategory] =
+    useState('전체')
 
   const [sortMode, setSortMode] =
     useState<SortMode>('deadline')
@@ -504,7 +589,7 @@ function HomePage() {
       contest.deadline >= today
   )
 
-  // 맞춤 탐색 관심 분야는 기존 DB 태그 그대로 사용
+  // 관심 분야는 DB의 기존 세부 태그 사용
   const interestOptions = Array.from(
     new Set(
       activeContests.flatMap(
@@ -522,7 +607,7 @@ function HomePage() {
         ])
       )
 
-  // 공모전 둘러보기는 고정 10개 탭 사용
+  // 공모전 둘러보기 고정 10개 탭
   const categories = CATEGORY_GROUPS.map(
     (group) => group.label
   )
@@ -567,7 +652,7 @@ function HomePage() {
     age !== null ||
     participation !== 'all'
 
-  // 맞춤 탐색 조건으로 공모전 필터링
+  // 맞춤 탐색 결과
   const recommendedContests = activeContests.filter(
     (contest) => {
       if (!appliedConditions) {
@@ -576,10 +661,14 @@ function HomePage() {
 
       const tags = contest.tags ?? []
 
-      const matchesMajor =
-        !appliedConditions.major ||
-        tags.includes(appliedConditions.major)
+      // NEW: 관련 전공 OR 전공 무관
+      const matchesMajorCondition =
+        matchesMajor(
+          contest,
+          appliedConditions.major
+        )
 
+      // 관심 분야 복수 선택은 OR
       const matchesInterests =
         appliedConditions.interests.length === 0 ||
         appliedConditions.interests.some(
@@ -599,8 +688,9 @@ function HomePage() {
           appliedConditions.participation
         )
 
+      // 서로 다른 필터 항목은 AND
       return (
-        matchesMajor &&
+        matchesMajorCondition &&
         matchesInterests &&
         matchesTargetAndAge &&
         matchesParticipationType
@@ -608,7 +698,7 @@ function HomePage() {
     }
   )
 
-  // 맞춤 탐색 결과 + 통합 분야 탭 + 정렬
+  // 추천 결과 + 분야 탭 + 정렬
   const filteredContests = recommendedContests
     .filter((contest) =>
       matchesCategory(
@@ -635,13 +725,17 @@ function HomePage() {
       )
     })
 
-  const visibleContests = filteredContests.slice(0, 6)
+  const visibleContests =
+    filteredContests.slice(0, 6)
 
   // 14일 이내 마감 공모전
   const soonDate = new Date()
-  soonDate.setDate(soonDate.getDate() + 14)
+  soonDate.setDate(
+    soonDate.getDate() + 14
+  )
 
-  const soonDateString = getLocalDate(soonDate)
+  const soonDateString =
+    getLocalDate(soonDate)
 
   const upcomingContests = activeContests
     .filter(
@@ -728,6 +822,7 @@ function HomePage() {
         .join(' · ')
     : ''
 
+  // 추천 이유 설명
   function getRecommendationReason(
     contest: AgeContest
   ) {
@@ -741,9 +836,24 @@ function HomePage() {
           (contest.tags ?? []).includes(tag)
       )
 
+    const isRelatedMajor =
+      appliedConditions.major !== '' &&
+      (contest.tags ?? []).includes(
+        appliedConditions.major
+      )
+
+    const isOpenMajor =
+      appliedConditions.major !== '' &&
+      !isRelatedMajor &&
+      isMajorUnrestricted(contest)
+
     const reasons = [
-      appliedConditions.major
+      isRelatedMajor
         ? '전공 관련 분야'
+        : null,
+
+      isOpenMajor
+        ? '전공 무관 참가 가능'
         : null,
 
       matchedInterests.length > 0
@@ -777,7 +887,6 @@ function HomePage() {
       <main>
         {/* HERO + 맞춤 탐색 */}
         <section className="mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-8 px-4 py-12 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)] lg:gap-12 lg:py-14">
-
           {/* 왼쪽 소개 */}
           <div>
             <p className="mb-5 text-xs font-semibold tracking-[0.18em] text-[#1F4D3A]">
@@ -917,7 +1026,6 @@ function HomePage() {
 
             {/* 03 + 04. 참가 자격 */}
             <div className="mt-7 grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] md:gap-4">
-
               {/* 03. 참가 대상 */}
               <fieldset className="min-w-0">
                 <legend className="text-sm font-semibold">
@@ -1211,7 +1319,9 @@ function HomePage() {
               <button
                 key={item}
                 type="button"
-                aria-pressed={category === item}
+                aria-pressed={
+                  category === item
+                }
                 onClick={() =>
                   setCategory(item)
                 }
@@ -1293,6 +1403,8 @@ function HomePage() {
           <p className="word-keep mt-6 text-xs leading-6 text-[#565E59]">
             선택 조건과 등록된 데이터가 일치하는
             공모전을 표시합니다.
+            전공 무관 여부는 참가 대상과
+            상세 자격 정보를 기준으로 판단합니다.
             나이 조건이 비어 있거나 참가 부문별로
             다른 공모전은 추가 확인이 필요할 수 있습니다.
             정확한 참가 자격과 접수 일정은
