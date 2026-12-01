@@ -30,6 +30,11 @@ type SearchConditions = {
   participation: Participation
 }
 
+type CategoryGroup = {
+  label: string
+  tags: string[]
+}
+
 const TARGET_OPTIONS = [
   '초등학생',
   '중학생',
@@ -51,6 +56,84 @@ const majorOptions = [
   { value: '마케팅·광고', label: '광고·마케팅' },
   { value: '과학·공학', label: '과학·공학' },
   { value: '문화·예술', label: '문화·예술' },
+]
+
+// 공모전 둘러보기의 고정 분야 탭
+// DB의 세부 태그를 수정하지 않고 UI에서 묶어서 표시
+const CATEGORY_GROUPS: CategoryGroup[] = [
+  {
+    label: '전체',
+    tags: [],
+  },
+  {
+    label: 'IT·AI',
+    tags: [
+      'IT·AI',
+      '데이터·분석',
+    ],
+  },
+  {
+    label: '디자인',
+    tags: [
+      '디자인',
+      '건축·공간',
+    ],
+  },
+  {
+    label: '영상·콘텐츠',
+    tags: [
+      '영상·콘텐츠',
+      '문화 콘텐츠',
+    ],
+  },
+  {
+    label: '아이디어·기획',
+    tags: [
+      '아이디어·기획',
+      '아이디어 제안',
+      '네이밍',
+    ],
+  },
+  {
+    label: '문학·예술',
+    tags: [
+      '문화·예술',
+      '문학·글쓰기',
+      '미술',
+      '소설',
+      '시',
+      '에세이',
+      '음악',
+    ],
+  },
+  {
+    label: '마케팅·광고',
+    tags: [
+      '마케팅·광고',
+    ],
+  },
+  {
+    label: '과학·공학',
+    tags: [
+      '과학·공학',
+    ],
+  },
+  {
+    label: '사회·공공',
+    tags: [
+      '사회·공공',
+      '교육',
+    ],
+  },
+  {
+    label: '환경·ESG',
+    tags: [
+      '환경·ESG',
+      '친환경',
+      '지속가능성',
+      '기후',
+    ],
+  },
 ]
 
 function getLocalDate(date: Date) {
@@ -91,10 +174,9 @@ function isCompanyTarget(value: string) {
   return normalizeValue(value) === '기업'
 }
 
-// 1. 참가 대상 검사
-// 복수 선택: OR
-// '누구나'는 개인 대상 선택에도 포함
-// '기업'은 기업이 명시되어 있어야 일치
+// 참가 대상 필터
+// 복수 선택: OR 조건
+// 기업은 기업 참가가 명시되어 있어야 일치
 function matchesTarget(
   targets: string[] | null,
   selectedTargets: string[]
@@ -135,9 +217,7 @@ function matchesTarget(
   })
 }
 
-// 2. 연령 검사
-// min_age <= 입력 나이 <= max_age
-// NULL은 해당 경계가 등록되지 않은 것으로 처리
+// 연령 필터
 function matchesAge(
   contest: AgeContest,
   age: number | null
@@ -168,8 +248,7 @@ function matchesAge(
   return true
 }
 
-// 나이만 입력했을 때
-// 기업 전용 공모전과 참가 대상 미확인 공모전 제외
+// 나이만 입력했을 때 기업 전용 공모전 제외
 function canMatchAgeOnly(
   targets: string[] | null
 ) {
@@ -182,9 +261,7 @@ function canMatchAgeOnly(
   )
 }
 
-// 3. 참가 대상과 나이 결합
-// 서로 다른 조건은 AND
-// 기업도 연령 조건을 건너뛰지 않음
+// 참가 대상 OR, 나이 AND
 function matchesEligibility(
   contest: AgeContest,
   selectedTargets: string[],
@@ -210,7 +287,7 @@ function matchesEligibility(
   return matchesAge(contest, age)
 }
 
-// 4. 참가 방식 검사
+// 개인/팀 참가 방식 필터
 function matchesParticipation(
   value: string | null,
   preference: Participation
@@ -225,7 +302,6 @@ function matchesParticipation(
 
   const normalized = normalizeValue(value)
 
-  // 개인과 팀 모두 참가 가능한 표현
   const both =
     normalized.includes('모두') ||
     normalized.includes('상관없음') ||
@@ -254,6 +330,30 @@ function matchesParticipation(
   return (
     normalized.includes('팀') ||
     normalized.includes('단체')
+  )
+}
+
+// 고정 분야 탭 필터
+function matchesCategory(
+  tags: string[] | null,
+  category: string
+) {
+  if (category === '전체') {
+    return true
+  }
+
+  const selectedGroup = CATEGORY_GROUPS.find(
+    (group) => group.label === category
+  )
+
+  if (!selectedGroup) {
+    return false
+  }
+
+  const contestTags = tags ?? []
+
+  return selectedGroup.tags.some(
+    (tag) => contestTags.includes(tag)
   )
 }
 
@@ -307,10 +407,13 @@ function HomePage() {
   const [showAllInterests, setShowAllInterests] =
     useState(false)
 
+  // 적용된 맞춤 탐색 조건
   const [appliedConditions, setAppliedConditions] =
     useState<SearchConditions | null>(null)
 
+  // 공모전 둘러보기 분야 탭
   const [category, setCategory] = useState('전체')
+
   const [sortMode, setSortMode] =
     useState<SortMode>('deadline')
 
@@ -401,7 +504,7 @@ function HomePage() {
       contest.deadline >= today
   )
 
-  // 현재 DB의 관심 분야 태그
+  // 맞춤 탐색 관심 분야는 기존 DB 태그 그대로 사용
   const interestOptions = Array.from(
     new Set(
       activeContests.flatMap(
@@ -419,7 +522,10 @@ function HomePage() {
         ])
       )
 
-  const categories = ['전체', ...interestOptions]
+  // 공모전 둘러보기는 고정 10개 탭 사용
+  const categories = CATEGORY_GROUPS.map(
+    (group) => group.label
+  )
 
   function toggleInterest(tag: string) {
     setInterests((previous) =>
@@ -461,8 +567,7 @@ function HomePage() {
     age !== null ||
     participation !== 'all'
 
-  // 5. 모든 추천 조건 결합
-  // 전공 AND 관심 분야 AND 참가 자격 AND 참가 방식
+  // 맞춤 탐색 조건으로 공모전 필터링
   const recommendedContests = activeContests.filter(
     (contest) => {
       if (!appliedConditions) {
@@ -475,7 +580,6 @@ function HomePage() {
         !appliedConditions.major ||
         tags.includes(appliedConditions.major)
 
-      // 관심 분야 복수 선택: OR
       const matchesInterests =
         appliedConditions.interests.length === 0 ||
         appliedConditions.interests.some(
@@ -504,11 +608,13 @@ function HomePage() {
     }
   )
 
+  // 맞춤 탐색 결과 + 통합 분야 탭 + 정렬
   const filteredContests = recommendedContests
-    .filter(
-      (contest) =>
-        category === '전체' ||
-        (contest.tags ?? []).includes(category)
+    .filter((contest) =>
+      matchesCategory(
+        contest.tags,
+        category
+      )
     )
     .sort((a, b) => {
       if (sortMode === 'newest') {
@@ -1046,7 +1152,7 @@ function HomePage() {
           </div>
         </section>
 
-        {/* 공모전 목록 */}
+        {/* 공모전 둘러보기 */}
         <section
           id="recommended-contests"
           className="mx-auto max-w-[1200px] scroll-mt-24 px-4 py-12 sm:px-8"
@@ -1099,12 +1205,13 @@ function HomePage() {
             </label>
           </div>
 
-          {/* 분야별 탭 */}
+          {/* 통합된 10개 분야 탭 */}
           <div className="mt-7 flex gap-5 overflow-x-auto border-b border-[#D8DDD9]">
             {categories.map((item) => (
               <button
                 key={item}
                 type="button"
+                aria-pressed={category === item}
                 onClick={() =>
                   setCategory(item)
                 }
