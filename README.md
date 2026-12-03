@@ -1,32 +1,162 @@
-# React + TypeScript + Vite
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+# 공모길잡이 (Gongmo Guide)
 
-Currently, two official plugins are available:
+> 흩어진 공모전 정보를 한곳에서 탐색하고, 관심 분야와 참가 조건에 맞는 공모전을 찾아볼 수 있는 웹 서비스
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+**서비스 바로가기:** https://gongmo-guide.vercel.app/
 
-## React Compiler
+## 1. 프로젝트 소개
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+공모길잡이는 여러 사이트에 분산된 공모전 정보를 한곳에 모아 제공하는 웹 서비스입니다. 사용자는 공모전별 모집 대상, 접수 기간, 제출 조건, 시상 정보를 확인하고, 자신에게 맞는 공모전을 탐색하거나 여러 공모전을 비교할 수 있습니다.
 
-## Expanding the Oxlint configuration
+한 학기 동안 진행하는 팀 프로젝트로, **공모전 데이터 수집·정리 및 활용**에 중점을 두고 개발했습니다.
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
+## 2. 기획 배경
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+공모전에 참여하려는 사람들은 여러 사이트를 방문하며 모집 요강과 마감일을 직접 비교해야 합니다. 공모전마다 참가 자격과 제출 형식도 다르기 때문에, 관심 있는 공모전을 발견해도 실제 지원 가능 여부를 확인하는 데 시간이 걸립니다.
+
+공모길잡이는 이러한 탐색 과정을 줄일 수 있도록 공모전 정보를 통합하고, 조건별 검색과 비교 기능을 제공합니다.
+
+## 3. 주요 기능
+
+| 기능 | 설명 |
+| --- | --- |
+| 맞춤 탐색 | 전공 계열, 관심 분야, 참가 대상, 만 나이, 개인·팀 참가 여부를 조합해 공모전 검색 |
+| 공모전 목록 | 등록된 공모전 탐색, 검색 및 정렬 |
+| 공모전 상세 정보 | 접수 일정, 참가 자격, 제출 요건, 시상 내용 및 공식 공고 링크 제공 |
+| 공모전 비교 | 여러 공모전의 주요 조건을 나란히 비교 |
+| 분석 리포트 | 등록된 공모전의 분야, 참가 대상, 상금 및 마감 일정 등 데이터 시각화 |
+| 즐겨찾기 | 로그인 없이 관심 있는 공모전을 브라우저에 저장하고 다시 확인 |
+| 즐겨찾기 관리 | 접수 중 공모전만 보기, 최근 저장순·마감일순·상금순 정렬 |
+| 실시간 데이터 반영 | Supabase의 공모전 데이터가 변경되면 화면에 갱신 내용 반영 |
+
+### 맞춤 탐색 기준
+
+- **전공 계열:** 컴퓨터·소프트웨어, 디자인, 영상·미디어 등
+- **관심 분야:** 공모전에 등록된 분야 태그 중 복수 선택
+- **참가 대상:** 초등학생, 중학생, 고등학생, 대학생, 대학원생, 일반인, 누구나, 기업
+- **연령:** `min_age`, `max_age`를 활용한 만 나이 조건 확인
+- **참가 방식:** 개인 / 팀 / 상관없음
+
+참가 자격에 관한 최종 판단은 반드시 주최 기관의 공식 공고를 기준으로 해야 합니다.
+
+### 즐겨찾기 저장 방식
+
+별도의 회원가입이나 로그인 없이 브라우저의 `localStorage`에 공모전 ID를 저장합니다.
+
+- 새로고침하거나 브라우저를 다시 열어도 같은 브라우저에서는 저장 상태 유지
+- 다른 브라우저나 기기와는 자동 동기화되지 않음
+- 브라우저의 사이트 데이터를 삭제하면 즐겨찾기 정보가 사라질 수 있음
+
+## 4. 기술 스택
+
+| 구분 | 기술 |
+| --- | --- |
+| 프론트엔드 | React, TypeScript, Vite |
+| UI 스타일링 | Tailwind CSS |
+| 데이터베이스 | Supabase (PostgreSQL) |
+| 데이터 갱신 | Supabase Realtime |
+| 배포 | Vercel |
+| 버전 관리 | Git, GitHub |
+
+## 5. 페이지 구성
+
+| 경로 | 페이지 |
+| --- | --- |
+| `/` | 메인 페이지 및 맞춤 탐색 |
+| `/contests` | 공모전 목록 |
+| `/contests/:id` | 공모전 상세 정보 |
+| `/compare` | 공모전 비교 |
+| `/analytics` | 공모전 데이터 분석 |
+| `/favorites` | 즐겨찾기 |
+| `/about` | 서비스 소개 |
+
+## 6. 프로젝트 구조
+
+```text
+src/
+├── components/
+│   ├── Header.tsx
+│   ├── ContestCard.tsx
+│   ├── FavoriteButton.tsx
+│   └── AdBanner.tsx
+├── pages/
+│   ├── HomePage.tsx
+│   ├── ContestListPage.tsx
+│   ├── ContestDetailPage.tsx
+│   ├── ComparePage.tsx
+│   ├── AnalyticsPage.tsx
+│   ├── FavoritesPage.tsx
+│   └── AboutPage.tsx
+├── lib/
+│   ├── supabase.ts
+│   ├── contests.ts
+│   └── favorites.ts
+└── App.tsx
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+위 구조는 주요 파일만 표시했습니다.
+
+## 7. 로컬 실행 방법
+
+Node.js와 npm이 설치되어 있어야 합니다.
+
+**1) 저장소 복제**
+
+```bash
+git clone https://github.com/yuun02/gongmo-guide.git
+cd gongmo-guide
+```
+
+**2) 패키지 설치**
+
+```bash
+npm install
+```
+
+**3) 개발 서버 실행**
+
+```bash
+npm run dev
+```
+
+개발 서버가 안내하는 로컬 주소로 접속합니다. 기본 주소는 `http://localhost:5173/`입니다.
+
+**4) 배포용 빌드 확인**
+
+```bash
+npm run build
+```
+
+> 공모전 데이터를 조회하려면 `src/lib/supabase.ts`에 설정된 Supabase 연결 정보가 올바르게 구성되어 있어야 합니다. 비공개 데이터베이스 키는 저장소에 올리지 않습니다.
+
+## 8. 데이터 관리 방식
+
+공모전 정보는 Supabase의 `contests` 테이블에서 관리합니다. 팀원들이 수집한 데이터를 검토한 뒤 **Supabase 대시보드에서 직접 입력·수정**하는 방식으로 운영하며, 별도의 관리자 페이지는 구현하지 않았습니다.
+
+주요 데이터 항목은 다음과 같습니다.
+
+| 컬럼 | 내용 |
+| --- | --- |
+| `title`, `organizer` | 공모전명, 주최 기관 |
+| `tags` | 관심 분야 및 공모전 주제 |
+| `target` | 참가 대상 (배열) |
+| `min_age`, `max_age` | 최소·최대 만 나이 |
+| `eligibility_details` | 추가 참가 조건 및 예외 사항 |
+| `participation_type` | 개인·팀 참가 여부 |
+| `start_date`, `deadline` | 접수 시작일 및 마감일 |
+| `submission_type`, `submission_requirements` | 제출 형식과 요구 사항 |
+| `prize`, `prize_amount` | 시상 내용 및 등록된 상금액 |
+| `official_url`, `image_url` | 공식 공고 링크 및 이미지 |
+
+연령 조건이 비어 있거나 참가 부문별 자격이 다른 경우도 있으므로, 검색 결과는 참고용으로 제공하며 상세 자격 정보 확인을 권장합니다.
+
+## 9. 향후 확장 가능성
+
+메인 페이지에는 **제휴 광고 배너의 시연용 공간**을 마련했습니다. 향후 공모전 주최 기관이나 교육·취업 관련 서비스의 홍보 공간으로 활용하는 수익 모델을 고려한 것입니다.
+
+**현재는 광고 영역의 UI만 구현했으며, 실제 광고 송출·광고비 결제·수익 발생 기능은 제공하지 않습니다.**
+
+---
+
+공모길잡이는 공모전 정보를 효율적으로 탐색하고 비교하는 데 초점을 맞춘 팀 프로젝트입니다. 등록된 정보는 변경될 수 있으므로 지원 전에는 반드시 공식 공고를 확인해 주세요.
