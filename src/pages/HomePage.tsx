@@ -8,6 +8,8 @@ import { Link, useNavigate } from 'react-router'
 
 import Header from '../components/Header'
 import ContestCard from '../components/ContestCard'
+import AdBanner from '../components/AdBanner'
+
 import { supabase } from '../lib/supabase'
 import {
   getContests,
@@ -183,12 +185,10 @@ function isCompanyTarget(value: string) {
   return normalizeValue(value) === '기업'
 }
 
-// NEW: 전공 제한이 없는 공모전 판별
+// 전공 제한이 없는 공모전 판별
 function isMajorUnrestricted(
   contest: AgeContest
 ) {
-  // 일반 개인 누구나 참가 가능하면
-  // 특정 전공에 제한되지 않는 것으로 분류
   const openToEveryone = (
     contest.target ?? []
   ).some(isUnrestrictedTarget)
@@ -197,7 +197,6 @@ function isMajorUnrestricted(
     return true
   }
 
-  // 공고 상세 조건에 전공 무관이 명시된 경우
   const details = normalizeValue(
     contest.eligibility_details ?? ''
   ).toLowerCase()
@@ -225,18 +224,15 @@ function isMajorUnrestricted(
   )
 }
 
-// NEW: 전공 분야 필터
-// 해당 분야 공모전 OR 전공 무관 공모전
+// 전공 분야 필터
 function matchesMajor(
   contest: AgeContest,
   selectedMajor: string
 ) {
-  // 전공 무관 선택 시 제한하지 않음
   if (!selectedMajor) {
     return true
   }
 
-  // 선택한 전공 분야의 공모전
   const isRelatedMajor = (
     contest.tags ?? []
   ).some(
@@ -249,12 +245,10 @@ function matchesMajor(
     return true
   }
 
-  // 전공 제한이 없는 공모전
   return isMajorUnrestricted(contest)
 }
 
 // 참가 대상 필터
-// 복수 선택은 OR
 function matchesTarget(
   targets: string[] | null,
   selectedTargets: string[]
@@ -326,8 +320,7 @@ function matchesAge(
   return true
 }
 
-// 나이만 입력했을 때
-// 기업 전용 공모전 제외
+// 나이만 입력했을 때 기업 전용 공모전 제외
 function canMatchAgeOnly(
   targets: string[] | null
 ) {
@@ -412,7 +405,7 @@ function matchesParticipation(
   )
 }
 
-// 공모전 둘러보기의 통합 분야 필터
+// 공모전 둘러보기 통합 분야 필터
 function matchesCategory(
   tags: string[] | null,
   category: string
@@ -589,7 +582,7 @@ function HomePage() {
       contest.deadline >= today
   )
 
-  // 관심 분야는 DB의 기존 세부 태그 사용
+  // 맞춤 탐색 관심 분야는 DB의 세부 태그 사용
   const interestOptions = Array.from(
     new Set(
       activeContests.flatMap(
@@ -661,14 +654,12 @@ function HomePage() {
 
       const tags = contest.tags ?? []
 
-      // NEW: 관련 전공 OR 전공 무관
       const matchesMajorCondition =
         matchesMajor(
           contest,
           appliedConditions.major
         )
 
-      // 관심 분야 복수 선택은 OR
       const matchesInterests =
         appliedConditions.interests.length === 0 ||
         appliedConditions.interests.some(
@@ -688,7 +679,6 @@ function HomePage() {
           appliedConditions.participation
         )
 
-      // 서로 다른 필터 항목은 AND
       return (
         matchesMajorCondition &&
         matchesInterests &&
@@ -1258,6 +1248,14 @@ function HomePage() {
               </p>
             )}
           </div>
+        </section>
+
+        {/* NEW: 발표용 광고 배너 */}
+        <section
+          aria-label="제휴 광고 공간"
+          className="mx-auto max-w-[1200px] px-4 pt-10 sm:px-8"
+        >
+          <AdBanner />
         </section>
 
         {/* 공모전 둘러보기 */}
