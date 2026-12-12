@@ -46,6 +46,7 @@ const TARGET_OPTIONS = [
   '일반인',
   '누구나',
   '기업',
+  '기타',
 ]
 
 const majorOptions = [
@@ -60,7 +61,6 @@ const majorOptions = [
   { value: '문화·예술', label: '문화·예술' },
 ]
 
-// 공모전 둘러보기 고정 분야 탭
 const CATEGORY_GROUPS: CategoryGroup[] = [
   {
     label: '전체',
@@ -185,7 +185,10 @@ function isCompanyTarget(value: string) {
   return normalizeValue(value) === '기업'
 }
 
-// 전공 제한이 없는 공모전 판별
+function isOtherTarget(value: string) {
+  return normalizeValue(value) === '기타'
+}
+
 function isMajorUnrestricted(
   contest: AgeContest
 ) {
@@ -224,7 +227,6 @@ function isMajorUnrestricted(
   )
 }
 
-// 전공 분야 필터
 function matchesMajor(
   contest: AgeContest,
   selectedMajor: string
@@ -248,7 +250,6 @@ function matchesMajor(
   return isMajorUnrestricted(contest)
 }
 
-// 참가 대상 필터
 function matchesTarget(
   targets: string[] | null,
   selectedTargets: string[]
@@ -269,9 +270,17 @@ function matchesTarget(
     isCompanyTarget
   )
 
+  const hasOther = targets.some(
+    isOtherTarget
+  )
+
   return selectedTargets.some((selected) => {
     if (selected === '기업') {
       return hasCompany
+    }
+
+    if (selected === '기타') {
+      return hasOther
     }
 
     if (selected === '누구나') {
@@ -289,7 +298,6 @@ function matchesTarget(
   })
 }
 
-// 연령 필터
 function matchesAge(
   contest: AgeContest,
   age: number | null
@@ -320,7 +328,6 @@ function matchesAge(
   return true
 }
 
-// 나이만 입력했을 때 기업 전용 공모전 제외
 function canMatchAgeOnly(
   targets: string[] | null
 ) {
@@ -329,11 +336,12 @@ function canMatchAgeOnly(
   }
 
   return targets.some(
-    (target) => !isCompanyTarget(target)
+    (target) =>
+      !isCompanyTarget(target) &&
+      !isOtherTarget(target)
   )
 }
 
-// 참가 대상 OR, 나이 AND
 function matchesEligibility(
   contest: AgeContest,
   selectedTargets: string[],
@@ -359,7 +367,6 @@ function matchesEligibility(
   return matchesAge(contest, age)
 }
 
-// 참가 방식 필터
 function matchesParticipation(
   value: string | null,
   preference: Participation
@@ -405,7 +412,6 @@ function matchesParticipation(
   )
 }
 
-// 공모전 둘러보기 통합 분야 필터
 function matchesCategory(
   tags: string[] | null,
   category: string
@@ -469,8 +475,8 @@ function HomePage() {
   const [realtimeStatus, setRealtimeStatus] =
     useState('연결 중')
 
-  // 맞춤 탐색 입력
   const [major, setMajor] = useState('')
+
   const [interests, setInterests] =
     useState<string[]>([])
 
@@ -485,7 +491,6 @@ function HomePage() {
   const [showAllInterests, setShowAllInterests] =
     useState(false)
 
-  // 적용된 검색 조건
   const [appliedConditions, setAppliedConditions] =
     useState<SearchConditions | null>(null)
 
@@ -495,7 +500,6 @@ function HomePage() {
   const [sortMode, setSortMode] =
     useState<SortMode>('deadline')
 
-  // Supabase 실시간 조회
   useEffect(() => {
     let active = true
     let requestId = 0
@@ -582,7 +586,6 @@ function HomePage() {
       contest.deadline >= today
   )
 
-  // 맞춤 탐색 관심 분야는 DB의 세부 태그 사용
   const interestOptions = Array.from(
     new Set(
       activeContests.flatMap(
@@ -600,7 +603,6 @@ function HomePage() {
         ])
       )
 
-  // 공모전 둘러보기 고정 10개 탭
   const categories = CATEGORY_GROUPS.map(
     (group) => group.label
   )
@@ -645,7 +647,6 @@ function HomePage() {
     age !== null ||
     participation !== 'all'
 
-  // 맞춤 탐색 결과
   const recommendedContests = activeContests.filter(
     (contest) => {
       if (!appliedConditions) {
@@ -688,7 +689,6 @@ function HomePage() {
     }
   )
 
-  // 추천 결과 + 분야 탭 + 정렬
   const filteredContests = recommendedContests
     .filter((contest) =>
       matchesCategory(
@@ -718,7 +718,6 @@ function HomePage() {
   const visibleContests =
     filteredContests.slice(0, 6)
 
-  // 14일 이내 마감 공모전
   const soonDate = new Date()
   soonDate.setDate(
     soonDate.getDate() + 14
@@ -812,7 +811,6 @@ function HomePage() {
         .join(' · ')
     : ''
 
-  // 추천 이유 설명
   function getRecommendationReason(
     contest: AgeContest
   ) {
@@ -875,9 +873,7 @@ function HomePage() {
       />
 
       <main>
-        {/* HERO + 맞춤 탐색 */}
         <section className="mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-8 px-4 py-12 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)] lg:gap-12 lg:py-14">
-          {/* 왼쪽 소개 */}
           <div>
             <p className="mb-5 text-xs font-semibold tracking-[0.18em] text-[#1F4D3A]">
               YOUR CONTEST GUIDE
@@ -919,7 +915,6 @@ function HomePage() {
             </Link>
           </div>
 
-          {/* 맞춤 탐색 폼 */}
           <form
             onSubmit={handleRecommend}
             className="min-w-0 rounded-lg border border-[#D8DDD9] bg-white p-5 sm:p-7"
@@ -933,7 +928,6 @@ function HomePage() {
               연령 및 참가 형태를 기준으로 찾습니다.
             </p>
 
-            {/* 01. 전공 계열 */}
             <div className="mt-7">
               <label
                 htmlFor="major"
@@ -964,7 +958,6 @@ function HomePage() {
               </select>
             </div>
 
-            {/* 02. 관심 분야 */}
             <fieldset className="mt-7">
               <legend className="text-sm font-semibold">
                 <span className="mr-2 font-mono-brand text-[#1F4D3A]">
@@ -1014,9 +1007,7 @@ function HomePage() {
               )}
             </fieldset>
 
-            {/* 03 + 04. 참가 자격 */}
             <div className="mt-7 grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] md:gap-4">
-              {/* 03. 참가 대상 */}
               <fieldset className="min-w-0">
                 <legend className="text-sm font-semibold">
                   <span className="mr-2 font-mono-brand text-[#1F4D3A]">
@@ -1047,7 +1038,6 @@ function HomePage() {
                 </p>
               </fieldset>
 
-              {/* 04. 만 나이 */}
               <div className="min-w-0">
                 <label
                   htmlFor="age"
@@ -1099,7 +1089,6 @@ function HomePage() {
               </div>
             </div>
 
-            {/* 05. 참가 방식 */}
             <fieldset className="mt-7">
               <legend className="text-sm font-semibold">
                 <span className="mr-2 font-mono-brand text-[#1F4D3A]">
@@ -1152,7 +1141,6 @@ function HomePage() {
               </div>
             </fieldset>
 
-            {/* 검색 실행 */}
             <button
               type="submit"
               disabled={
@@ -1172,7 +1160,6 @@ function HomePage() {
           </form>
         </section>
 
-        {/* 마감 임박 공모전 */}
         <section className="border-y border-[#D8DDD9] bg-white">
           <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1250,7 +1237,6 @@ function HomePage() {
           </div>
         </section>
 
-        {/* NEW: 발표용 광고 배너 */}
         <section
           aria-label="제휴 광고 공간"
           className="mx-auto max-w-[1200px] px-4 pt-10 sm:px-8"
@@ -1258,7 +1244,6 @@ function HomePage() {
           <AdBanner />
         </section>
 
-        {/* 공모전 둘러보기 */}
         <section
           id="recommended-contests"
           className="mx-auto max-w-[1200px] scroll-mt-24 px-4 py-12 sm:px-8"
@@ -1311,7 +1296,6 @@ function HomePage() {
             </label>
           </div>
 
-          {/* 통합된 10개 분야 탭 */}
           <div className="mt-7 flex gap-5 overflow-x-auto border-b border-[#D8DDD9]">
             {categories.map((item) => (
               <button
@@ -1411,7 +1395,6 @@ function HomePage() {
         </section>
       </main>
 
-      {/* FOOTER */}
       <footer className="border-t border-[#D8DDD9] bg-white">
         <div className="mx-auto flex max-w-[1200px] flex-col gap-2 px-4 py-7 text-xs text-[#565E59] sm:px-8">
           <p className="font-bold text-[#1F4D3A]">
