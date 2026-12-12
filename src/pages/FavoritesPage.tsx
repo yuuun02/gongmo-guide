@@ -27,6 +27,11 @@ type ContestStatus =
   | 'upcoming'
   | 'unknown'
 
+type SortMode =
+  | 'recent'
+  | 'deadline'
+  | 'prize'
+
 function getLocalDate(date: Date) {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -73,6 +78,29 @@ const statusLabels: Record<ContestStatus, string> = {
   unknown: '접수 상태 미확인',
 }
 
+// 상금순 정렬에 사용할 금액
+// 금액이 등록되지 않은 공모전은 null 반환
+function getPrizeAmount(
+  contest: ContestRecord
+): number | null {
+  const amount = contest.prize_amount
+
+  if (
+    amount === null ||
+    amount === undefined
+  ) {
+    return null
+  }
+
+  const numericAmount = Number(amount)
+
+  if (!Number.isFinite(numericAmount)) {
+    return null
+  }
+
+  return numericAmount
+}
+
 function FavoritesPage() {
   const navigate = useNavigate()
   const favoriteIds = useFavorites()
@@ -85,9 +113,13 @@ function FavoritesPage() {
   const [error, setError] =
     useState<string | null>(null)
 
-  // NEW: 접수 중만 보기 필터
+  // 접수 중만 보기
   const [showOpenOnly, setShowOpenOnly] =
     useState(false)
+
+  // NEW: 정렬 방식
+  const [sortMode, setSortMode] =
+    useState<SortMode>('recent')
 
   const today = getLocalDate(new Date())
 
@@ -164,13 +196,13 @@ function FavoritesPage() {
     }
   }, [])
 
-  // 저장한 공모전: 최근 저장한 순서
+  // 최근 저장한 순서의 공모전 목록
   const savedContests = useMemo(() => {
     const contestMap = new Map(
       contests.map((contest) => [
         contest.id,
         contest,
-      ])
+      ] as const)
     )
 
     return [...favoriteIds]
@@ -193,7 +225,7 @@ function FavoritesPage() {
     )
   }, [favoriteIds, contests])
 
-  // NEW: 접수 상태별 개수
+  // 접수 상태별 개수
   const statusCounts = useMemo(() => {
     const counts = {
       open: 0,
@@ -214,18 +246,85 @@ function FavoritesPage() {
     return counts
   }, [savedContests, today])
 
-  // NEW: 접수 중만 보기
-  const visibleContests = useMemo(() => {
-    if (!showOpenOnly) {
+  // NEW: 즐겨찾기 정렬
+  const sortedContests = useMemo(() => {
+    // 최근 저장순: 기존 저장 순서 유지
+    if (sortMode === 'recent') {
       return savedContests
     }
 
-    return savedContests.filter(
+    const sorted = [...savedContests]
+
+    // 마감일순: 가까운 날짜부터
+    // 마감일이 없는 공모전은 뒤로
+    if (sortMode === 'deadline') {
+      sorted.sort((a, b) => {
+        if (!a.deadline && !b.deadline) {
+          return 0
+        }
+
+        if (!a.deadline) {
+          return 1
+        }
+
+        if (!b.deadline) {
+          return -1
+        }
+
+        return a.deadline.localeCompare(
+          b.deadline
+        )
+      })
+
+      return sorted
+    }
+
+    // 상금순: 금액이 높은 공모전부터
+    // 상금 금액이 없는 공모전은 뒤로
+    if (sortMode === 'prize') {
+      sorted.sort((a, b) => {
+        const aPrize = getPrizeAmount(a)
+        const bPrize = getPrizeAmount(b)
+
+        if (
+          aPrize === null &&
+          bPrize === null
+        ) {
+          return 0
+        }
+
+        if (aPrize === null) {
+          return 1
+        }
+
+        if (bPrize === null) {
+          return -1
+        }
+
+        return bPrize - aPrize
+      })
+
+      return sorted
+    }
+
+    return sorted
+  }, [savedContests, sortMode])
+
+  // 접수 상태 필터와 정렬 함께 적용
+  const visibleContests = useMemo(() => {
+    if (!showOpenOnly) {
+      return sortedContests
+    }
+
+    return sortedContests.filter(
       (contest) =>
-        getContestStatus(contest, today) === 'open'
+        getContestStatus(
+          contest,
+          today
+        ) === 'open'
     )
   }, [
-    savedContests,
+    sortedContests,
     showOpenOnly,
     today,
   ])
@@ -236,7 +335,13 @@ function FavoritesPage() {
     )
 
     if (confirmed) {
-      clearFavorites()
+      const success = clearFavorites()
+
+      if (!success) {
+        window.alert(
+          '즐겨찾기를 삭제하지 못했습니다.'
+        )
+      }
     }
   }
 
@@ -270,13 +375,12 @@ function FavoritesPage() {
 
           <p className="mt-3 text-sm leading-7 text-[#565E59]">
             관심 있는 공모전을 저장하고,
-            접수 상태에 따라 확인해 보세요.
+            접수 상태와 정렬 기준에 따라 확인해 보세요.
           </p>
         </header>
 
         {/* 저장 현황 */}
         <section className="mt-8 rounded-lg border border-[#D8DDD9] bg-white p-4 sm:p-6">
-
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h2 className="text-lg font-bold">
@@ -299,7 +403,7 @@ function FavoritesPage() {
             )}
           </div>
 
-          {/* NEW: 상태별 요약 */}
+          {/* 상태별 요약 */}
           {!loading && !error && (
             <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[#D8DDD9] pt-5 sm:grid-cols-3">
 
@@ -337,10 +441,12 @@ function FavoritesPage() {
           )}
         </section>
 
-        {/* NEW: 즐겨찾기 필터 */}
+        {/* 필터 + 정렬 */}
         <section className="mt-7">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex gap-2">
+
+            {/* 접수 상태 필터 */}
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 aria-pressed={!showOpenOnly}
@@ -372,19 +478,57 @@ function FavoritesPage() {
               </button>
             </div>
 
+            {/* NEW: 정렬 선택 */}
+            <label className="flex items-center gap-3 text-sm font-medium text-[#565E59]">
+              정렬
+
+              <select
+                value={sortMode}
+                onChange={(event) =>
+                  setSortMode(
+                    event.target.value as SortMode
+                  )
+                }
+                className="h-11 min-w-[155px] rounded-md border border-[#BCC4BF] bg-white px-3 text-sm font-semibold text-[#1B1F1D] outline-none focus:border-[#1F4D3A]"
+              >
+                <option value="recent">
+                  최근 저장순
+                </option>
+
+                <option value="deadline">
+                  마감 빠른 순
+                </option>
+
+                <option value="prize">
+                  상금 높은 순
+                </option>
+              </select>
+            </label>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs leading-6 text-[#565E59]">
+              접수 중 여부는 접수 시작일과 마감일이
+              모두 등록된 공모전을 기준으로 판단합니다.
+            </p>
+
             {!loading && !error && (
               <p
                 aria-live="polite"
-                className="text-xs text-[#565E59]"
+                className="text-xs font-semibold text-[#1F4D3A]"
               >
                 {visibleContests.length}개 표시
               </p>
             )}
           </div>
 
-          <p className="mt-3 text-xs leading-6 text-[#565E59]">
-            접수 중 여부는 접수 시작일과 마감일이
-            모두 등록된 공모전을 기준으로 판단합니다.
+          {/* 정렬 기준 설명 */}
+          <p className="mt-1 text-xs leading-6 text-[#565E59]">
+            {sortMode === 'recent'
+              ? '최근 저장한 공모전부터 표시합니다.'
+              : sortMode === 'deadline'
+                ? '마감일이 가까운 순서로 표시합니다. 마감일 미등록 항목은 뒤로 이동합니다.'
+                : '등록된 상금 금액이 높은 순서로 표시합니다. 금액 미등록 항목은 뒤로 이동합니다.'}
           </p>
         </section>
 
@@ -459,6 +603,7 @@ function FavoritesPage() {
         {/* DB에서 조회할 수 없는 공모전 */}
         {!loading &&
           !error &&
+          !showOpenOnly &&
           missingIds.length > 0 && (
             <div className="mt-6 rounded-lg border border-[#D8DDD9] bg-white p-5">
               <h2 className="text-sm font-bold">
@@ -482,9 +627,15 @@ function FavoritesPage() {
 
                     <button
                       type="button"
-                      onClick={() =>
-                        removeFavorite(id)
-                      }
+                      onClick={() => {
+                        const success = removeFavorite(id)
+
+                        if (!success) {
+                          window.alert(
+                            '즐겨찾기를 해제하지 못했습니다.'
+                          )
+                        }
+                      }}
                       className="text-xs font-semibold text-[#1F4D3A] underline underline-offset-4"
                     >
                       저장 해제
@@ -515,7 +666,7 @@ function FavoritesPage() {
                       key={contest.id}
                       className="min-w-0"
                     >
-                      {/* 상태 표시 */}
+                      {/* 접수 상태 표시 */}
                       <div className="mb-2 flex items-center gap-2">
                         <span
                           className={`rounded px-2.5 py-1 text-xs font-semibold ${
